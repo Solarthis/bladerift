@@ -192,6 +192,7 @@ function fmt(ts: number[]) {
 
 console.log(rows.join('\n') || 'no lost presses');
 console.log(`\nlost presses: ${lost}, late: ${slow} (tap ${TAP} ticks)`);
+if (lost) process.exitCode = 1;
 if (cuts.size) {
   console.log(`\nswings cut short: ${cuts.size}`);
   for (const k of [...cuts.keys()].slice(0, VERBOSE ? 400 : 25)) console.log('  ' + k);

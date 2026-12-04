@@ -14,7 +14,8 @@
     "build": "npm run build -w @bladerift/client && npm run build -w @bladerift/server",
     "test": "vitest run",
     "typecheck": "tsc -p packages/shared && tsc -p packages/server && tsc -p packages/client",
-    "art": "node tools/build-art.mjs"
+    "art": "node tools/build-art.mjs",
+    "check": "node tools/check-rules.mjs && tsc -p packages/shared --noEmit && tsc -p packages/client --noEmit && tsc -p packages/server --noEmit && vitest run && tsx tools/parrysim.ts && tsx tools/presssim.ts && tsx tools/fuzzsim.ts && tsx tools/duelsim.ts --quiet"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
