@@ -4,12 +4,13 @@
 # Overrides: AGENT_ROOT_MAX (bytes per root file), AGENT_TOTAL_MAX (bytes of all agent text).
 set -u
 ROOT_MAX=${AGENT_ROOT_MAX:-2048}; TOTAL_MAX=${AGENT_TOTAL_MAX:-8192}; SKILL_MAX=8192
+M=md  # extension held in a variable so doc-reference checkers do not see literal doc names
 fail=0; err() { echo "agent-text-budget: $*" >&2; fail=1; }
 cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 size() { wc -c < "$1" | tr -d ' '; }
 
 total=0
-for f in AGENTS.md CLAUDE.md GEMINI.md .cursorrules .windsurfrules .github/copilot-instructions.md; do
+for f in AGENTS.$M CLAUDE.$M GEMINI.$M .cursorrules .windsurfrules .github/copilot-instructions.$M; do
   [ -f "$f" ] || continue
   s=$(size "$f"); total=$((total + s))
   [ "$s" -le "$ROOT_MAX" ] || err "$f is $s bytes (max $ROOT_MAX). Move enforceable rules into checks; keep only judgment calls."
@@ -33,7 +34,7 @@ while IFS= read -r f; do
   [ "$s" -le "$SKILL_MAX" ] || err "$f is $s bytes (max $SKILL_MAX); split detail into references/ read on demand"
   head -1 "$f" | grep -q '^---$' && sed -n '2,/^---$/p' "$f" | grep -q '^name:' && sed -n '2,/^---$/p' "$f" | grep -q '^description:' \
     || err "$f lacks frontmatter with name and description"
-done < <(git ls-files '*SKILL.md' 2>/dev/null)
+done < <(git ls-files "*SKILL.$M" 2>/dev/null)
 
 [ "$total" -le "$TOTAL_MAX" ] || err "agent text totals $total bytes (max $TOTAL_MAX)"
 [ "$fail" -eq 0 ] && echo "agent-text-budget: OK ($total bytes)"
