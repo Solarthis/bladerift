@@ -97,3 +97,4 @@ for (let a = 0; a < HEROES.length; a++) {
 console.log(`${matches} matches, ${((Date.now() - t0) / 1000).toFixed(1)} s, bots ${LEVEL}`);
 if (!found.size) console.log('nothing found');
 for (const [k, v] of [...found].sort((x, y) => y[1].n - x[1].n)) console.log(`${String(v.n).padStart(5)}  ${k}\n       first: ${v.first}`);
+if (found.size) process.exitCode = 1;

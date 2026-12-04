@@ -255,3 +255,16 @@ if (!flags.has('quiet')) {
     }).join(''));
   }
 }
+
+// Balance gate: every hero's round win% must stay in [40, 60] and no match may crash.
+{
+  const off = HEROES_SEL.filter((h) => {
+    const r = rows.get(h)!;
+    const w = r.rounds ? (100 * r.roundWins) / r.rounds : 0;
+    return w < 40 || w > 60;
+  });
+  if (off.length || crashes.length) {
+    console.log(`\nBALANCE GATE FAILED: outside 40-60% round wins: ${off.map(short).join(', ') || 'none'}; crashes: ${crashes.length}`);
+    process.exit(1);
+  }
+}
