@@ -187,16 +187,16 @@ function press(root: HTMLElement) {
 
 /** B: the panel's own Escape first (the move list, a key being rebound), then its Back / Close button. */
 function back(root: HTMLElement) {
+  // consume B first: an overlay that handles Escape itself (the move list) resumes the
+  // match at once, and a still-held B must not then read as a roll
+  swallowPadButtons();
   const target = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
   const down = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
   target.dispatchEvent(down);
   target.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
   if (down.defaultPrevented || !root.isConnected) return;
   const btn = [...root.querySelectorAll<HTMLElement>(BACK)].find(visible);
-  if (btn) {
-    swallowPadButtons();
-    btn.click();
-  }
+  if (btn) btn.click();
 }
 
 /** LB / RB: the neighbouring tab. */
