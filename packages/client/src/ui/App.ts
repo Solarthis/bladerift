@@ -6,7 +6,8 @@ import {
 } from '@bladerift/shared';
 import { BootScene } from '../game/BootScene';
 import { GameScene, LocalPlayer } from '../game/GameScene';
-import { controlPrefs, GamepadSource, InputSource, isTouchDevice, keyLabels, KEY_LABEL, KeyboardSource, KeyScheme, MergedSource, refreshControls, TouchSource } from '../input/Controls';
+import { connectedPads, controlPrefs, GamepadSource, InputSource, isTouchDevice, keyLabels, KEY_LABEL, KeyboardSource, KeyScheme, MergedSource, PAD_LABELS, refreshControls, TouchSource } from '../input/Controls';
+import { onPadConnection, onPadPress, setPause, startPadNav } from '../input/PadNav';
 import { Profile, Session } from '../net/Session';
 import { localRoom } from '../net/transport';
 import { attachGuest, dialHost, DirectLink, directRoom, HostListener } from '../net/p2p';
@@ -178,6 +179,19 @@ export class App {
     };
     document.addEventListener('pointerdown', unlock, { capture: true });
     document.addEventListener('keydown', unlock, { capture: true });
+    // controllers: menus, pause, and a toast when one is plugged in or out (see PadNav)
+    onPadPress(unlock);
+    setPause(() => {
+      if (this.screen === 'game' && this.hud) this.confirmLeave();
+    });
+    onPadConnection((pad, on) => {
+      const n = on ? connectedPads().length : 0;
+      this.toast(on ? `Controller connected${n > 1 ? ` (player ${n})` : ''}` : 'Controller disconnected');
+      // a local match holds still when a controller drops out, so nobody is left defenceless
+      const overlay = this.ui.querySelector('.modal, .ml-overlay');
+      if (!on && this.screen === 'game' && this.hud && this.mode !== 'online' && !overlay) this.confirmLeave();
+    });
+    startPadNav();
     sfx.volume = prefs().volume;
     this.applyVolumes();
     this.bootPhaser();
@@ -486,7 +500,12 @@ export class App {
         <table><tr><th></th><th>Keyboard</th><th>Player 1</th><th>Player 2</th></tr>
           ${row('Move', 'left')}${row('Jump (again in the air)', 'jump')}${row('Light attack (combo; an air combo in the air)', 'a')}${row('Heavy attack · plunge in the air', 'b')}${row('Skill', 'skill')}${row('Roll / air dash', 'roll')}${row('Heal flask', 'heal')}${row('Block · perfect block (parry)', 'block')}${row('Stance (second weapon)', 'stance')}${row('Rift Art', 'special')}
         </table>
-        <p class="howto-pad">Phone: ${controlPrefs().leftHanded ? 'joystick on the right, buttons on the left' : 'joystick on the left, buttons on the right'}. Gamepads work too (X / Y attacks, A jump, B roll, RB skill, LB heal, LT block, RT Rift Art, right-stick click or View stance).</p>
+        <p class="howto-pad">Phone: ${controlPrefs().leftHanded ? 'joystick on the right, buttons on the left' : 'joystick on the left, buttons on the right'}.</p>
+        <h3 class="howto-sub">Controller</h3>
+        <table><tr><th></th><th>Xbox</th><th>PlayStation</th></tr>
+          ${PAD_LABELS.map(([what, xb, ps]) => `<tr><td>${what}</td><td>${xb}</td><td>${ps}</td></tr>`).join('')}
+        </table>
+        <p class="howto-pad">Menus: d-pad or left stick to move, A (Cross) to pick, B (Circle) to go back, LB / RB to change tabs. Two players on one device: the first controller connected is player 1, the second is player 2.</p>
       </div>
       <div class="card howto-rules" data-keep="howto">
         <h3>How to win</h3>
@@ -884,7 +903,8 @@ export class App {
       if (this.trainingOn) this.mountTrainingUi();
       else this.dropTraining();
       const inputs: LocalPlayer[] = [];
-      const pads = (n: number) => new GamepadSource(n);
+      // (two players: the first controller connected is player 1's, the second player 2's; one player: any controller)
+      const pads = (n: number | 'any') => new GamepadSource(n);
       if (this.mode === 'local') {
         inputs.push({ session: this.sessions[0], input: new MergedSource([new KeyboardSource('p1'), pads(0)]) });
         inputs.push({ session: this.sessions[1], input: new MergedSource([new KeyboardSource('p2'), pads(1)]) });
@@ -892,7 +912,7 @@ export class App {
         const me = this.sessions[0];
         const seat = me.roster.get(me.selfId)?.seat ?? -1;
         if (seat >= 0) {
-          const src: (KeyboardSource | GamepadSource | TouchSource)[] = [new KeyboardSource('solo' as KeyScheme), pads(0)];
+          const src: (KeyboardSource | GamepadSource | TouchSource)[] = [new KeyboardSource('solo' as KeyScheme), pads('any')];
           if (isTouchDevice()) {
             this.touch = new TouchSource(this.ui);
             this.touch.setFaded(this.koHidden);

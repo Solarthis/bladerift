@@ -234,31 +234,122 @@ export class KeyboardSource implements InputSource {
   destroy() {}
 }
 
+// ---------------------------------------------------------------- gamepads
+
+/**
+ * Gamepads use the browser's standard mapping (Xbox names; PlayStation in brackets):
+ *   A (Cross) jump, X (Square) light, Y (Triangle) heavy, B (Circle) roll, RB (R1) skill, LB (L1) heal, LT (L2) block,
+ *   RT (R2) Rift Art, right-stick click or View / Back (Share) stance. Left stick or d-pad moves, down crouches / plunges.
+ *   Start (Options) pauses a match. In menus the d-pad or left stick moves the cursor, A confirms, B goes back (see PadNav).
+ */
+export const PAD = {
+  a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, view: 8, start: 9, ls: 10, rs: 11, up: 12, down: 13, left: 14, right: 15,
+} as const;
+
+/** The gamepad layout for the how-to and settings screens: [action, Xbox button, PlayStation button]. */
+export const PAD_LABELS: [string, string, string][] = [
+  ['Move · crouch', 'Left stick / D-pad', 'Left stick / D-pad'],
+  ['Jump', 'A', 'Cross'],
+  ['Light attack', 'X', 'Square'],
+  ['Heavy attack', 'Y', 'Triangle'],
+  ['Roll / air dash', 'B', 'Circle'],
+  ['Skill', 'RB', 'R1'],
+  ['Heal flask', 'LB', 'L1'],
+  ['Block · perfect block', 'LT', 'L2'],
+  ['Rift Art', 'RT', 'R2'],
+  ['Stance', 'R3 / View', 'R3 / Share'],
+  ['Pause', 'Start', 'Options'],
+];
+
+/** The connected gamepads, in the order the browser numbered them (the first is player 1's). */
+export function connectedPads(): Gamepad[] {
+  let all: (Gamepad | null)[] = [];
+  try {
+    all = typeof navigator.getGamepads === 'function' ? Array.from(navigator.getGamepads()) : [];
+  } catch {
+    // (a page without the gamepad permission throws)
+  }
+  return all.filter((p): p is Gamepad => !!p && p.connected).sort((a, b) => a.index - b.index);
+}
+
+/** Buttons a menu press already used (pad index to button numbers): the fighter ignores them until they are released, so
+ * the A that pressed Keep fighting or Fight! never lands as a jump. */
+const swallowed = new Map<number, Set<number>>();
+
+/** Every button held now on any pad is the menu's: no fighter reads it until it is let go. */
+export function swallowPadButtons() {
+  for (const p of connectedPads()) {
+    const held = new Set<number>();
+    p.buttons.forEach((b, i) => b.pressed && held.add(i));
+    if (held.size) swallowed.set(p.index, held);
+  }
+}
+
+/** The left stick's dead zone (radial) and the push that reads as a full run; past the dead zone a push is a walk that
+ * grows to a run, as on the touch stick. */
+const PAD_DEAD = 0.25;
+const PAD_FULL = 0.85;
+const PAD_WALK = 0.35;
+/** The down push that crouches, plunges and drops through a ledge (the sim reads down past 0.5). */
+const PAD_DOWN = 0.5;
+
+/** One gamepad's fighter input (null: no pad). Exported for the tests. */
+export function padIntent(p: Gamepad | null | undefined): Intent {
+  if (!p) return { moveX: 0, moveY: 0, buttons: 0 };
+  const sw = swallowed.get(p.index);
+  const btn = (i: number) => {
+    const on = !!p.buttons[i]?.pressed;
+    if (sw?.has(i)) {
+      if (on) return false;
+      sw.delete(i);
+    }
+    return on;
+  };
+  const rx = Number.isFinite(p.axes[0]) ? p.axes[0] : 0;
+  const ry = Number.isFinite(p.axes[1]) ? p.axes[1] : 0;
+  let x = 0;
+  let y = 0;
+  if (Math.hypot(rx, ry) >= PAD_DEAD) {
+    const ax = Math.abs(rx);
+    if (ax >= PAD_DEAD * 0.7) x = Math.sign(rx) * Math.min(1, PAD_WALK + ((1 - PAD_WALK) * (ax - PAD_DEAD * 0.7)) / (PAD_FULL - PAD_DEAD * 0.7));
+    y = ry > PAD_DOWN ? 1 : 0;
+  }
+  if (btn(PAD.left)) x = -1;
+  if (btn(PAD.right)) x = 1;
+  if (btn(PAD.down)) y = 1;
+  let b = 0;
+  if (btn(PAD.a) || btn(PAD.up)) b |= Btn.Jump;
+  if (btn(PAD.x)) b |= Btn.A;
+  if (btn(PAD.y)) b |= Btn.B;
+  if (btn(PAD.rt)) b |= Btn.Special;
+  if (btn(PAD.lt)) b |= Btn.Block;
+  if (btn(PAD.rs) || btn(PAD.view)) b |= Btn.Stance;
+  if (btn(PAD.rb)) b |= Btn.Skill;
+  if (btn(PAD.b)) b |= Btn.Roll;
+  if (btn(PAD.lb)) b |= Btn.Heal;
+  return { moveX: x, moveY: y, buttons: b };
+}
+
+/**
+ * A fighter's gamepad. `slot` is which connected pad it reads (0: the first one connected, 1: the second), looked up on
+ * every read, so a pad unplugged and plugged back in (whatever number the browser gives it) carries on. 'any' reads every
+ * connected pad (one player on the device: any controller plays).
+ */
 export class GamepadSource implements InputSource {
-  constructor(readonly index: number) {}
+  constructor(readonly slot: number | 'any') {}
   read(): Intent {
-    const p = navigator.getGamepads?.()[this.index];
-    if (!p) return { moveX: 0, moveY: 0, buttons: 0 };
-    const btn = (i: number) => !!p.buttons[i]?.pressed;
-    let x = p.axes[0] ?? 0;
-    let y = p.axes[1] ?? 0;
-    if (Math.abs(x) < 0.25) x = 0;
-    if (Math.abs(y) < 0.4) y = 0;
-    if (btn(14)) x = -1;
-    if (btn(15)) x = 1;
-    if (btn(13)) y = 1;
+    const pads = connectedPads();
+    if (this.slot !== 'any') return padIntent(pads[this.slot]);
+    let mx = 0;
+    let my = 0;
     let b = 0;
-    if (btn(0) || btn(12)) b |= Btn.Jump;
-    if (btn(2)) b |= Btn.A;
-    if (btn(3)) b |= Btn.B;
-    if (btn(7)) b |= Btn.Special;
-    if (btn(6)) b |= Btn.Block;
-    // the stance: the right stick click or the View / Back button
-    if (btn(11) || btn(8)) b |= Btn.Stance;
-    if (btn(5)) b |= Btn.Skill;
-    if (btn(1)) b |= Btn.Roll;
-    if (btn(4)) b |= Btn.Heal;
-    return { moveX: x, moveY: Math.max(0, y), buttons: b };
+    for (const p of pads) {
+      const i = padIntent(p);
+      if (Math.abs(i.moveX) > Math.abs(mx)) mx = i.moveX;
+      if (i.moveY > my) my = i.moveY;
+      b |= i.buttons;
+    }
+    return { moveX: mx, moveY: my, buttons: b };
   }
   destroy() {}
 }

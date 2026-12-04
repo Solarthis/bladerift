@@ -3,6 +3,7 @@
 // no game state, and its one input is a press that skips it (after SKIP_AFTER_MS, so the press that started the match
 // cannot end it). The card never takes pointer input, so it does not block the game underneath.
 import { heroOf } from '@bladerift/shared';
+import { onPadPress } from '../input/PadNav';
 import { prefs } from './prefs';
 import './vsSplash.css';
 
@@ -120,6 +121,7 @@ export function showVsSplash(root: HTMLElement, data: VsSplashData): Promise<voi
     let done = false;
     let endTimer = 0;
     let armTimer = 0;
+    let offPad: (() => void) | null = null;
 
     const onPress = (e: Event) => {
       if (e instanceof KeyboardEvent && e.repeat) return;
@@ -133,6 +135,7 @@ export function showVsSplash(root: HTMLElement, data: VsSplashData): Promise<voi
       window.clearTimeout(armTimer);
       window.removeEventListener('pointerdown', onPress);
       window.removeEventListener('keydown', onPress);
+      offPad?.();
       if (skipped) {
         card.classList.add('vss-skip');
         window.setTimeout(() => {
@@ -152,6 +155,10 @@ export function showVsSplash(root: HTMLElement, data: VsSplashData): Promise<voi
       if (done) return;
       window.addEventListener('pointerdown', onPress, { passive: true });
       window.addEventListener('keydown', onPress);
+      // a controller's A or B skips it too (Start is the pause button; the stick and the rest are left for the fight)
+      offPad = onPadPress((k) => {
+        if (k === 'a' || k === 'b') skip();
+      });
     }, SKIP_AFTER_MS);
   });
 }
