@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Btn } from '@bladerift/shared';
 import { GamepadSource, padIntent, swallowPadButtons } from '../src/input/Controls';
-import { nearest } from '../src/input/PadNav';
+import { nearest, padBack } from '../src/input/PadNav';
 
 /** A standard-mapping pad: 17 buttons, 4 axes. */
 function pad(index: number, held: number[] = [], axes: number[] = [0, 0, 0, 0]): Gamepad {
@@ -101,5 +101,44 @@ describe('gamepad menu cursor', () => {
     expect(go(a, 'up')).toBeNull();
     expect(go(s3, 'right')).toBeNull();
     expect(go(a, 'left')).toBeNull();
+  });
+});
+
+describe('gamepad back (B)', () => {
+  it('consumes a held B before an overlay closes itself on Escape, so the resumed fighter does not roll', () => {
+    // the move list: its own Escape handler closes it and resumes the match (preventDefault, no Back button needed)
+    class El {
+      isConnected = true;
+      dispatchEvent(e: { type: string; preventDefault: () => void }) {
+        if (e.type === 'keydown') e.preventDefault();
+        return true;
+      }
+      querySelectorAll() {
+        return [];
+      }
+    }
+    class Ev {
+      defaultPrevented = false;
+      constructor(readonly type: string) {}
+      preventDefault() {
+        this.defaultPrevented = true;
+      }
+    }
+    const overlay = new El();
+    const b = pad(0, [1]);
+    vi.stubGlobal('navigator', { getGamepads: () => [b] });
+    vi.stubGlobal('HTMLElement', El);
+    vi.stubGlobal('KeyboardEvent', Ev);
+    vi.stubGlobal('document', { activeElement: overlay, body: overlay });
+    try {
+      padBack(overlay as unknown as HTMLElement);
+      const src = new GamepadSource('any');
+      expect(src.read().buttons & Btn.Roll).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // once B is let go, the next press rolls as usual
+    withPads([pad(0)], () => expect(new GamepadSource('any').read().buttons & Btn.Roll).toBe(0));
+    withPads([pad(0, [1])], () => expect(new GamepadSource('any').read().buttons & Btn.Roll).toBe(Btn.Roll));
   });
 });

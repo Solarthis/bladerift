@@ -185,8 +185,8 @@ function press(root: HTMLElement) {
   cur.click();
 }
 
-/** B: the panel's own Escape first (the move list, a key being rebound), then its Back / Close button. */
-function back(root: HTMLElement) {
+/** B: the panel's own Escape first (the move list, a key being rebound), then its Back / Close button. Exported for the tests. */
+export function padBack(root: HTMLElement) {
   // consume B first: an overlay that handles Escape itself (the move list) resumes the
   // match at once, and a still-held B must not then read as a roll
   swallowPadButtons();
@@ -228,7 +228,7 @@ function act(key: Key) {
   const inMatch = document.body.dataset.screen === 'game';
   if ((DIRS as readonly string[]).includes(key)) move(root, key as Dir);
   else if (key === 'a') press(root);
-  else if (key === 'b' || (key === 'start' && inMatch)) back(root);
+  else if (key === 'b' || (key === 'start' && inMatch)) padBack(root);
   else if (key === 'start') press(root);
   else if (key === 'lb') tab(root, -1);
   else if (key === 'rb') tab(root, 1);
