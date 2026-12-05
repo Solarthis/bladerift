@@ -37,8 +37,10 @@ phones, tablets and desktops without an app store.
 | Rift Art | U, V or E | T | \ , Num 4 or Enter |
 
 Solo keys can be remapped in Settings. **Touch:** a floating joystick and a 3×3 cluster of square tiles (left-handed
-layout in Settings). **Gamepads:** X / Y attacks, A jump, B dodge, RB skill, LB heal, LT block, RT Rift Art, right-stick
-click stance.
+layout in Settings). **Gamepads** (standard Xbox / PlayStation layout): X / Y attacks, A jump, B dodge, RB skill, LB heal,
+LT block, RT Rift Art, right-stick click or View stance, Start pauses. Every menu works with the pad too: d-pad or left stick
+moves, A picks, B goes back, LB / RB change tabs. With two players on one device, the first controller connected is player 1
+and the second player 2; a controller unplugged mid-match pauses a local match, and plugged back in it carries on.
 
 ## Running it
 

@@ -6,7 +6,7 @@
  * Pressing a key that another action uses swaps the two. Touch preview mirrors the real layout's size, opacity and
  * left-handed swap through the same CSS variables the game reads (see prefs.ts applyPrefsToDocument).
  */
-import { KEYMAPS } from '../input/Controls';
+import { connectedPads, KEYMAPS, PAD_LABELS } from '../input/Controls';
 import { updateReady } from '../update';
 import { KEY_ACTIONS, KeyAction, Prefs, prefs, Quality, setPref, withKeyOverrides } from './prefs';
 import './settings.css';
@@ -157,6 +157,20 @@ function keysCard(pending: KeyAction | null, note: string): string {
   </section>`;
 }
 
+/** The controller layout (fixed) and which controllers are connected now. */
+function padCard(): string {
+  const pads = connectedPads();
+  const who = pads.length
+    ? pads.map((p, i) => `<li><b>${pads.length > 1 ? `Player ${i + 1}` : 'Connected'}:</b> ${esc(p.id.replace(/\s*\(.*\)\s*$/, '').slice(0, 60) || 'Controller')}</li>`).join('')
+    : '<li>No controller found. Plug one in or pair it, then press any button.</li>';
+  const rows = PAD_LABELS.map(([what, xb, ps]) => `<tr><td>${what}</td><td>${xb}</td><td>${ps}</td></tr>`).join('');
+  return `<section class="card st-card st-pad"><h3>Controller</h3>
+    <ul class="st-pads">${who}</ul>
+    <table class="st-padmap"><tr><th></th><th>Xbox</th><th>PlayStation</th></tr>${rows}</table>
+    <p class="st-help">Menus: d-pad or left stick to move, A to pick, B to go back, LB / RB to change tabs.</p>
+  </section>`;
+}
+
 function touchCard(p: Prefs): string {
   return `<section class="card st-card"><h3>Touch</h3>
     ${slider('touchScale', 'Size', 'Stick and buttons', 0.8, 1.3, 0.05, p.touchScale)}
@@ -220,7 +234,7 @@ export function mountSettings(root: HTMLElement, opts: SettingsOptions): { destr
     bodyEl.innerHTML =
       tab === 'audio' ? audioTab(p)
       : tab === 'video' ? videoTab(p)
-      : tab === 'controls' ? keysCard(pending, note) + touchCard(p)
+      : tab === 'controls' ? keysCard(pending, note) + padCard() + touchCard(p)
       : gameTab(p, opts);
   };
 
@@ -363,6 +377,14 @@ export function mountSettings(root: HTMLElement, opts: SettingsOptions): { destr
     },
     { capture: true, signal },
   );
+
+  // a controller plugged in or out: the Controller card says so at once
+  const padChange = () => {
+    const card = root.querySelector('.st-pad');
+    if (card) card.outerHTML = padCard();
+  };
+  window.addEventListener('gamepadconnected', padChange, { signal });
+  window.addEventListener('gamepaddisconnected', padChange, { signal });
 
   paintTabs();
   paintBody();

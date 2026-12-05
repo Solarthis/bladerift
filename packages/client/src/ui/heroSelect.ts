@@ -17,6 +17,7 @@ import type { ClassDef, HeroDef } from '@bladerift/shared';
 import { COLORS, colorOf, css } from './colors';
 import { crestIcon, dodgeIcon, heroArtIcon, heroWeaponIcon, skillIcon, stanceWeaponIcon } from './icons';
 import { animatePreview } from './spritePreview';
+import { connectedPads, swallowPadButtons } from '../input/Controls';
 import './heroSelect.css';
 
 export interface HeroSelectOpts {
@@ -168,6 +169,8 @@ export function mountHeroSelect(root: HTMLElement, opts: HeroSelectOpts): { dest
 
   const wrap = document.createElement('div');
   wrap.className = 'hsel';
+  // (this screen reads the pad itself: the menu loop in PadNav leaves it alone)
+  wrap.dataset.padOwn = '';
   wrap.style.setProperty('--pc', css(colorOf(color)));
   wrap.innerHTML = `
     <header class="hsel-hdr">
@@ -316,12 +319,16 @@ export function mountHeroSelect(root: HTMLElement, opts: HeroSelectOpts): { dest
   const seen: Record<string, boolean> = {};
   const again: Record<string, number> = {};
   let raf = 0;
-  const pad = (): Gamepad | null => {
-    const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
-    for (const p of pads) if (p && p.connected) return p;
-    return null;
+  // (any connected pad drives the screen)
+  const pad = (): Gamepad[] | null => {
+    const pads = connectedPads();
+    return pads.length ? pads : null;
   };
+  /** The first poll only records what is held: the A that opened this screen does not pick a hero. */
+  let primed = false;
   const padAct = (k: string) => {
+    // (a confirm or a back is the menu's press: the fighter never reads it)
+    if (!(k in DIRS)) swallowPadButtons();
     if (k in DIRS) {
       if (document.activeElement !== nameIn) move(DIRS[k]);
       return;
@@ -339,8 +346,12 @@ export function mountHeroSelect(root: HTMLElement, opts: HeroSelectOpts): { dest
     raf = requestAnimationFrame(poll);
     const g = pad();
     if (!g) return;
-    const btn = (i: number) => !!g.buttons[i]?.pressed;
-    const ax = (i: number) => g.axes[i] ?? 0;
+    const btn = (i: number) => g.some((p) => !!p.buttons[i]?.pressed);
+    const ax = (i: number) => {
+      let v = 0;
+      for (const p of g) if (Math.abs(p.axes[i] ?? 0) > Math.abs(v)) v = p.axes[i] ?? 0;
+      return v;
+    };
     const input: Record<string, boolean> = {
       up: btn(12) || ax(1) < -0.5,
       down: btn(13) || ax(1) > 0.5,
@@ -350,6 +361,11 @@ export function mountHeroSelect(root: HTMLElement, opts: HeroSelectOpts): { dest
       b: btn(1),
       start: btn(9),
     };
+    if (!primed) {
+      primed = true;
+      for (const k of Object.keys(input)) seen[k] = input[k];
+      return;
+    }
     for (const k of Object.keys(input)) {
       if (!input[k]) {
         seen[k] = false;

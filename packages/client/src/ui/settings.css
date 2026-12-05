@@ -233,3 +233,11 @@
   .st .st-ctl { flex: 1 1 100%; }
   .st .st-pv { padding: 12px; gap: 8px; }
 }
+
+/* the Controller card: who is connected, and the fixed layout */
+.st .st-pads { margin: 0 0 8px; padding-left: 18px; font-size: 13px; color: var(--dim); }
+.st .st-pads b { color: var(--ink); }
+.st .st-padmap { width: 100%; border-collapse: collapse; font-size: 13px; margin: 0 0 8px; }
+.st .st-padmap th { text-align: left; color: var(--gold); font-weight: 700; padding: 3px 6px; }
+.st .st-padmap td { padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.st .st-padmap td:first-child { color: var(--dim); font-weight: 700; }
