@@ -5,7 +5,7 @@
  * ledges to follow. Difficulty changes reaction time, how often it commits and how exact its timing is (see TUNE).
  * Everything comes from its seeded Rng, so a seed always plays the same match.
  */
-import { DT, FIGHTER, STANCE, THROW } from './constants';
+import { DT, FIGHTER, ROUND, STANCE, THROW } from './constants';
 import { ArtId, classOf, EX_SPECIAL, RIFT } from './classes';
 import { solidAt, surfaceBelow } from './arena';
 import { Act, currentMove, FLASH, hasCrescent, isBlocking, isParrying, isThrowable, MOVE_LAUNCH } from './fighter';
@@ -300,7 +300,7 @@ export class BotBrain {
     const me = w.fighters.get(this.id);
     const foe = me ? w.opponent(me) : undefined;
     this.fullT = me && me.s.rift >= RIFT.max ? this.fullT + 1 : 0;
-    if (me && foe && w.phase === 'fight' && me.s.lock === 0) {
+    if (me && foe && w.phase === 'fight' && me.s.lock === 0 && w.tick >= w.phaseEnd + ROUND.botGrace) {
       this.act(w, me, foe, cmd);
       // taps are taps: a jump, skill, roll or flask press is never sent two ticks running (a held button would be ignored)
       cmd.buttons &= ~(this.prev & (Btn.Jump | Btn.Skill | Btn.Roll | Btn.Heal | Btn.Block | Btn.Stance));

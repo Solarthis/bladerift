@@ -112,6 +112,10 @@ function saveProfile(i: number, p: Profile) {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** Held intro (App.holdLocal): ticks left on it (the READY call), and the match tick after which it is never held. */
+const INTRO_HOLD_LEFT = 40;
+const INTRO_HOLD_MAX = 1200;
+
 export class App {
   private ui = document.getElementById('ui')!;
   private screen: Screen = 'title';
@@ -157,6 +161,8 @@ export class App {
   private koHidden = false;
   /** A local match holds still (its room skips ticks) while the leave card or the move list is open. */
   private localHold = false;
+  /** The local match whose fight is on screen (loaded, VS card gone): its intro may run out (see holdLocal). */
+  private seenWorld: Room['world'] = null;
 
   start() {
     this.fit();
@@ -962,6 +968,7 @@ export class App {
       requestAnimationFrame(loop);
       // the VS card (training has no match start to announce)
       if (!this.trainingOn) this.vsSplash();
+      else this.seenWorld = this.room?.world ?? null;
     };
     if (this.booted) go();
     else this.game.events.once('booted', go);
@@ -1248,6 +1255,7 @@ export class App {
     // both fighters appear with the first world snapshot: wait a little for them
     if (!mine || !theirs) {
       if (tries < 40) window.setTimeout(() => this.vsSplash(tries + 1), 50);
+      else this.seenWorld = this.room?.world ?? null;
       return;
     }
     const seat = s.roster.get(s.selfId)?.seat ?? -1;
@@ -1255,11 +1263,14 @@ export class App {
     const foe = [...s.roster.values()].find((r) => r.seat >= 0 && r.seat !== seat);
     const arena = ARENAS.find((a) => a.id === s.lobby?.settings.arenaId)?.name ?? 'Arena';
     const modeLabel = this.runKind ? this.label : this.mode === 'practice' ? 'Practice' : this.mode === 'local' ? 'Two players' : undefined;
+    const world = this.room?.world ?? null;
     void showVsSplash(this.ui, {
       p1: { heroId: mine.hero, playerName: me?.name ?? this.profiles[0].name, color: css(colorOf(me?.color ?? this.profiles[0].color)) },
       p2: { heroId: theirs.hero, playerName: foe?.name ?? (this.mode === 'practice' ? 'Bot' : 'Opponent'), color: css(colorOf(foe?.color ?? 1)) },
       arenaName: arena,
       modeLabel,
+    }).then(() => {
+      this.seenWorld = world;
     });
   }
 
@@ -1287,7 +1298,11 @@ export class App {
   private holdLocal(room: Room) {
     const step = room.tick.bind(room);
     room.tick = () => {
-      if (!this.localHold) step();
+      if (this.localHold) return;
+      const w = room.world;
+      // no FIGHT while the match is still loading or behind the VS card (20 s at most, should the card never come)
+      if (w && w !== this.seenWorld && w.tick < INTRO_HOLD_MAX) w.holdIntro(INTRO_HOLD_LEFT);
+      step();
     };
   }
 

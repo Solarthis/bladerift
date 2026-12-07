@@ -340,6 +340,11 @@ export class World {
     return id < 0 ? undefined : this.fighters.get(id);
   }
 
+  /** Keep at least `left` ticks of the round intro to go (call before each step while the players cannot see the fight). */
+  holdIntro(left: number) {
+    if (this.phase === 'intro') this.phaseEnd = Math.max(this.phaseEnd, this.tick + left);
+  }
+
   private resetRound() {
     this.phase = 'intro';
     this.phaseEnd = this.tick + ROUND.introTicks;
@@ -370,7 +375,10 @@ export class World {
     if (this.phase === 'intro' && this.tick >= this.phaseEnd) {
       this.phase = 'fight';
       this.events.push({ t: 'fight', round: this.round });
+      for (const f of this.fighters.values()) f.s.lock = 0;
     }
+    // everyone is freed on the same tick (a lock counts down per command, and a late connection runs fewer of them)
+    if (this.phase === 'intro') for (const f of this.fighters.values()) f.s.lock = this.phaseEnd - this.tick;
     // a superpause started last tick or earlier freezes the world this tick
     const paused = this.pause > 0;
     if (paused) this.pause--;

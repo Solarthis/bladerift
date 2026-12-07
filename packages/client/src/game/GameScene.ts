@@ -698,7 +698,13 @@ export class GameScene extends Phaser.Scene {
         // each round opens on its own framing (not eased from the last round's K.O. shot)
         this.fightCam?.reset();
         this.announceRound(g);
+        this.readySaid = false;
       }
+    }
+    // READY shows for the intro's last half second, however long the intro was held: the voice goes with it
+    if (g.phase === 'intro' && !this.readySaid && g.phaseLeft <= 36) {
+      this.readySaid = true;
+      announcer.say('ready');
     }
 
     // fighters: the primary game's view, with each local player's own predicted fighter
@@ -886,6 +892,8 @@ export class GameScene extends Phaser.Scene {
 
   // ------------------------------------------------------------------ fighters
 
+  /** The round's READY line has been said. */
+  private readySaid = false;
   /** Clock time the current round intro started (null outside an intro). */
   private introAt: number | null = null;
 
@@ -1777,8 +1785,6 @@ export class GameScene extends Phaser.Scene {
     const need = g.settings.wins;
     const final = need > 1 && g.wins[0] === need - 1 && g.wins[1] === need - 1;
     announcer.say(final ? 'finalRound' : `round${Math.min(3, g.round)}`);
-    // READY comes on the Hud 2.0 s into the intro (the last half second, before FIGHT at 2.5 s): the line lands just before it
-    announcer.say('ready', { delay: 1.9 });
   }
 
   /** A fighter's roster entry (name, colours): the primary session's, else any local player's. */

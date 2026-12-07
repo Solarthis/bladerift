@@ -204,6 +204,8 @@ export const HITSTOP = {
 
 export const ROUND = {
   introTicks: 150,
+  /** A bot stands still this long after FIGHT, so a shooter cannot hit you before the call has been seen and heard. */
+  botGrace: 45,
   koTicks: 210,
   defaultTime: 120,
   defaultWins: 2,
