@@ -10,7 +10,7 @@ import { connectedPads, controlPrefs, GamepadSource, InputSource, isTouchDevice,
 import { onPadConnection, onPadPress, setPause, startPadNav } from '../input/PadNav';
 import { Profile, Session } from '../net/Session';
 import { localRoom } from '../net/transport';
-import { attachGuest, dialHost, DirectLink, directRoom, HostListener } from '../net/p2p';
+import { attachGuest, dialHost, DirectLink, directRoom, HostListener, hostSaysGo, randomId, sayGo } from '../net/p2p';
 import {
   checkOnlineRoom, createOnlineRoom, hostedMatch, inviteLink, normalizeCode, onlineAvailable, onlineRoomExists, rememberHostedMatch, wsUrlFor,
 } from '../net/online';
@@ -115,6 +115,9 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 /** Held intro (App.holdLocal): ticks left on it (the READY call), and the match tick after which it is never held. */
 const INTRO_HOLD_LEFT = 40;
 const INTRO_HOLD_MAX = 1200;
+
+/** A guest's note to the host through the server room: the id it is about to dial the host's device with. */
+const DIAL = 'dial:';
 
 export class App {
   private ui = document.getElementById('ui')!;
@@ -684,6 +687,7 @@ export class App {
         this.hostSession()?.lobbyCmd({ op: 'bot', on: !this.sessions[0].lobby?.bot });
         break;
       case 'start':
+        if (this.botDuelHere()) break;
         this.hostSession()?.lobbyCmd({ op: 'start' });
         break;
       case 'rematch':
@@ -813,22 +817,47 @@ export class App {
       attachGuest(this.room, link);
       return;
     }
-    const profile = this.profiles[0];
+    const room = this.hostHere(code);
+    // (the host's own Hello first, so it takes the first seat and host rights)
+    setTimeout(() => attachGuest(room, link), 60);
+    this.toast('Your friend linked straight to you: no server lag');
+    this.show('lobby');
+  }
+
+  /** Move this host's match out of the server room and into this page (its lobby choices come along). */
+  private hostHere(code: string) {
+    const l = this.sessions[0]?.lobby;
     this.leave(true);
     this.mode = 'online';
     this.code = code;
     this.direct = true;
     const room = directRoom(code);
+    if (l) {
+      room.settings = { ...l.settings };
+      room.botOn = l.bot;
+      room.botLevel = l.botLevel;
+    }
     this.room = room;
-    const s = new Session({ kind: 'local', room, owns: true }, profile);
+    const s = new Session({ kind: 'local', room, owns: true }, this.profiles[0]);
     this.sessions = [s];
     this.wire(s);
     s.connect();
-    // (the host's own Hello first, so it takes the first seat and host rights)
-    setTimeout(() => attachGuest(room, link), 60);
-    this.listener = new HostListener(code, (l) => this.goDirectHost(code, l), 3000);
-    this.toast('Your friend linked straight to you: no server lag');
-    this.show('lobby');
+    this.listener = new HostListener(code, (gl) => this.goDirectHost(code, gl), 1000);
+    return room;
+  }
+
+  /** A host alone in an online lobby who starts against the bot plays it in this page: nobody else is in the match, so
+   * no server is needed. A friend with the code can still link straight in. */
+  private botDuelHere() {
+    const s = this.sessions[0];
+    if (this.mode !== 'online' || this.direct || !s?.isHost || s.target.kind !== 'ws' || !s.lobby?.bot || s.roster.size !== 1) return false;
+    this.hostHere(this.code);
+    const h = this.sessions[0];
+    const off = h.on('lobby', () => {
+      off();
+      h.lobbyCmd({ op: 'start' });
+    });
+    return true;
   }
 
   private connectOnline(code: string, hostKey?: string) {
@@ -847,20 +876,64 @@ export class App {
     });
     s.connect();
     history.replaceState(null, '', inviteLink(code));
-    // the host also listens for a guest who can link straight to this device, but only while it waits alone in the
-    // lobby: once a guest sits down through the server (or a match runs) nobody may pull it out by dialling the code
+    // The host also listens for a guest who can link straight to this device while the lobby is open. Alone, it takes
+    // whoever dials the code. With one guest seated through the server it takes only that guest's dial (the id the guest
+    // sent through the room, see upgradeGuest), so nobody else can pull the host out by dialling. Never mid-match.
     if (hostKey) {
-      const listen = (l: LobbyStateMsg | null) => {
+      const inLobby = () => !s.lobby || (s.lobby.phase === 'lobby' && s.lobby.roster.length <= 2);
+      const alone = () => !s.lobby || s.lobby.roster.length <= 1;
+      let guestDial = '';
+      s.on('chat', (c) => {
+        if (c.id !== s.selfId && c.text.startsWith(DIAL)) guestDial = c.text.slice(DIAL.length);
+      });
+      const allow = (gid: string) => inLobby() && (alone() || gid === guestDial);
+      const listen = () => {
         if (this.direct || this.sessions[0] !== s) return;
-        const alone = !l || (l.phase === 'lobby' && l.roster.length <= 1);
-        if (alone && !this.listener) this.listener = new HostListener(code, (link) => this.goDirectHost(code, link));
-        else if (!alone && this.listener) {
+        if (inLobby() && !this.listener)
+          this.listener = new HostListener(code, (link, gid) => {
+            // (the duel may have started, or somebody sat down, while the two devices were linking)
+            if (this.sessions[0] !== s || !allow(gid)) return link.pc.close();
+            sayGo(link);
+            this.goDirectHost(code, link);
+          }, 100, allow);
+        else if (!inLobby() && this.listener) {
           this.listener.stop();
           this.listener = null;
         }
       };
-      listen(null);
+      listen();
       s.on('lobby', listen);
+    } else void this.upgradeGuest(code, s);
+  }
+
+  /** A guest seated through the server keeps trying for a direct link while the lobby is open, and moves over with the
+   * host when one opens (the host agrees first: see hostSaysGo). */
+  private async upgradeGuest(code: string, s: Session) {
+    const waiting = () => this.sessions[0] === s && s.lobby?.phase === 'lobby' && !s.isHost && s.roster.size === 2;
+    for (let n = 0; n < 5; n++) {
+      await new Promise((r) => setTimeout(r, 1500 + 2000 * n));
+      if (this.sessions[0] !== s) return;
+      if (!waiting()) continue;
+      const gid = randomId();
+      // (dial only once the room has passed the id on: our own echo comes when the host's copy does, give or take)
+      const told = new Promise<void>((done) => {
+        const off = s.on('chat', (c) => {
+          if (c.text !== DIAL + gid) return;
+          off();
+          setTimeout(done, 300);
+        });
+        setTimeout(() => (off(), done()), 4000);
+      });
+      s.chat(DIAL + gid);
+      await told;
+      if (!waiting()) continue;
+      const link = await dialHost(code, { gid });
+      if (!link) continue;
+      // (once the host says GO it has left the server room, so this side follows whatever its own lobby shows)
+      if (await hostSaysGo(link)) {
+        if (this.sessions[0] === s) return this.connectDirectGuest(code, link);
+      }
+      link.pc.close();
     }
   }
 

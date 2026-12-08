@@ -285,7 +285,7 @@ export class Hud {
     if (now > this.bannerUntil) this.banner.classList.remove('on');
 
     const ping = Math.round(rtt);
-    const netText = g.local ? '' : `${ping} ms`;
+    const netText = g.local ? '' : `${ping} ms ${g.direct ? 'direct' : 'server'}`;
     setText(this.net, netText);
   }
 

@@ -9,9 +9,14 @@
 import { Msg, Room, RoomSocket } from '@bladerift/shared';
 import type { Transport } from './transport';
 
-const ICE: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
+// (Cloudflare answers from Georgetown, ~5 ms from Guyana; Google from Miami, ~60 ms)
+const ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
 /** The control frame the host sends before it closes the link on purpose: [CLOSE, code lo, code hi, ...reason]. */
 const CLOSE = 255;
+/** The host's go-ahead on an upgrade link: it is moving the match here, so the guest may leave the server room. */
+const GO = 254;
+/** How long one signalling call may wait at the script for news (each call costs ~0.7 s on its own). */
+const LONG_POLL_MS = 4000;
 const FAST = new Set<number>([Msg.Snapshot, Msg.Input, Msg.Ping, Msg.Pong]);
 const SIGNAL = 'p2p.php';
 
@@ -22,13 +27,17 @@ async function signal<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => (b % 36).toString(36)).join('') + Date.now().toString(36).slice(-4);
+export const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => (b % 36).toString(36)).join('') + Date.now().toString(36).slice(-4);
 
 /** The local description once every candidate is in (no trickle: one offer, one answer), or after `ms`. */
 async function gathered(pc: RTCPeerConnection, ms = 1500): Promise<RTCSessionDescriptionInit> {
   if (pc.iceGatheringState !== 'complete') {
     await new Promise<void>((done) => {
       const t = setTimeout(done, ms);
+      // (the public address is the one that matters: a second STUN server that is slow or blocked is not waited for)
+      pc.addEventListener('icecandidate', (e) => {
+        if (e.candidate?.type === 'srflx') setTimeout(done, 150);
+      });
       pc.addEventListener('icegatheringstatechange', () => {
         if (pc.iceGatheringState === 'complete') {
           clearTimeout(t);
@@ -61,7 +70,7 @@ export interface DirectLink {
   pc: RTCPeerConnection;
   fast: RTCDataChannel;
   rel: RTCDataChannel;
-  /** (host side) what the guest sent before the room took the link (its Hello): replayed by attachGuest. */
+  /** What the other side sent before anybody listened (a guest's Hello: replayed by attachGuest; a host's GO). */
   early?: Uint8Array[];
 }
 
@@ -70,22 +79,19 @@ const supported = () => typeof RTCPeerConnection === 'function' && typeof crypto
 // ---------------------------------------------------------------- guest
 
 /**
- * Try to reach the host of `code` directly (about 11 s at most: each handshake call crosses the CDN, ~1 s). Resolves
- * the open link, or null (no WebRTC, the host is not listening, or no path between the two networks).
+ * Try to reach the host of `code` directly (at most `budgetMs`). Resolves the open link, or null (no WebRTC, the host
+ * is not listening, or no path between the two networks).
  */
-export async function dialHost(code: string, budgetMs = 11000): Promise<DirectLink | null> {
+export async function dialHost(code: string, { budgetMs = 15000, gid = randomId() } = {}): Promise<DirectLink | null> {
   if (!supported()) return null;
-  // nobody listening on this code (an older game, or a host already in a server match): no handshake to wait for
-  try {
-    if (!(await signal<{ host?: boolean }>({ op: 'probe', code })).host) return null;
-  } catch {
-    return null;
-  }
   const t0 = performance.now();
   const pc = new RTCPeerConnection({ iceServers: ICE });
   const fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 2 });
   const rel = pc.createDataChannel('rel', { ordered: true });
   fast.binaryType = rel.binaryType = 'arraybuffer';
+  // (the host may speak first: kept until somebody listens)
+  const early: Uint8Array[] = [];
+  rel.onmessage = (e) => early.length < 32 && early.push(new Uint8Array(e.data as ArrayBuffer));
   const fail = () => {
     pc.close();
     return null;
@@ -93,23 +99,38 @@ export async function dialHost(code: string, budgetMs = 11000): Promise<DirectLi
   try {
     await pc.setLocalDescription(await pc.createOffer());
     const offer = await gathered(pc);
-    const gid = randomId();
+    // (refused at once when nobody listens on this code: an older game, or a host already in a server match)
     await signal({ op: 'offer', code, gid, sdp: offer.sdp });
-    // the host polls about every second; its answer then needs its own candidate gathering
     let answer = '';
     while (!answer && performance.now() - t0 < budgetMs - 1500) {
-      await sleep(400);
-      const r = await signal<{ sdp?: string }>({ op: 'poll-answer', code, gid });
+      const r = await signal<{ sdp?: string }>({ op: 'poll-answer', code, gid, wait: LONG_POLL_MS });
       answer = r.sdp ?? '';
+      if (!answer) await sleep(100);
     }
     if (!answer) return fail();
     await pc.setRemoteDescription({ type: 'answer', sdp: answer });
     const ok = await opened(fast, rel, Math.max(1500, budgetMs - (performance.now() - t0)));
-    return ok ? { pc, fast, rel } : fail();
+    return ok ? { pc, fast, rel, early } : fail();
   } catch {
     return fail();
   }
 }
+
+/** Wait for the host's GO on an upgrade link (false: it did not come, or the link died). */
+export function hostSaysGo(link: DirectLink, ms = 4000): Promise<boolean> {
+  return new Promise((done) => {
+    const end = (ok: boolean) => {
+      clearTimeout(t);
+      link.rel.onmessage = null;
+      done(ok);
+    };
+    const t = setTimeout(() => end(false), ms);
+    link.rel.onmessage = (e) => new Uint8Array(e.data as ArrayBuffer)[0] === GO && end(true);
+    if (link.early?.some((d) => d[0] === GO)) end(true);
+  });
+}
+
+export const sayGo = (link: DirectLink) => link.rel.send(new Uint8Array([GO]));
 
 /** The guest's side of a direct link: the Session's transport. */
 export class RtcTransport implements Transport {
@@ -126,6 +147,7 @@ export class RtcTransport implements Transport {
     const { pc, fast, rel } = link;
     const recv = (e: MessageEvent) => {
       const d = new Uint8Array(e.data as ArrayBuffer);
+      if (d[0] === GO) return;
       if (d[0] === CLOSE) {
         const code = d[1] | (d[2] << 8);
         return this.end(code, new TextDecoder().decode(d.subarray(3)));
@@ -197,6 +219,8 @@ export class RtcTransport implements Transport {
 
 // ---------------------------------------------------------------- host
 
+const hostKeys = new Map<string, string>();
+
 /**
  * The host listens for a guest who dials its code: answers the offer and, once the link is open, hands it over (the
  * caller seats it in the match this page runs). It keeps listening after that (a dropped guest links again) until
@@ -204,15 +228,19 @@ export class RtcTransport implements Transport {
  */
 export class HostListener {
   private stopped = false;
-  private busy = false;
-  private readonly key = randomId() + randomId();
+  private readonly key: string;
 
   constructor(
     private code: string,
-    private onGuest: (link: DirectLink) => void,
+    private onGuest: (link: DirectLink, gid: string) => void,
     /** How often to look for a guest's offer (a host already in a direct match only listens for re-links, slowly). */
-    private everyMs = 700,
+    private everyMs = 100,
+    /** May this dialler link? (Anyone with the code can dial: a host with company in its lobby takes only its guest.) */
+    private allow: (gid: string) => boolean = () => true,
   ) {
+    // (one key per code for this page: a listener that replaces another is not locked out by its predecessor's claim)
+    this.key = hostKeys.get(code) ?? randomId() + randomId();
+    hostKeys.set(code, this.key);
     if (supported()) void this.loop();
   }
 
@@ -222,18 +250,20 @@ export class HostListener {
 
   private async loop() {
     while (!this.stopped) {
+      const t0 = performance.now();
+      let failed = false;
       try {
-        const r = await signal<{ gid?: string; sdp?: string }>({ op: 'poll-offer', code: this.code, key: this.key });
-        if (r.gid && r.sdp && !this.stopped) await this.answer(r.gid, r.sdp);
+        const r = await signal<{ gid?: string; sdp?: string }>({ op: 'poll-offer', code: this.code, key: this.key, wait: LONG_POLL_MS });
+        if (r.gid && r.sdp && !this.stopped && this.allow(r.gid)) await this.answer(r.gid, r.sdp);
       } catch {
-        /* the signalling script is not reachable: keep trying slowly */
+        failed = true; // the signalling script is not reachable: keep trying slowly
       }
-      await sleep(this.busy ? 200 : this.everyMs);
+      // (a script that does not hold the call, or an error, must not turn this into a tight loop)
+      await sleep(failed || performance.now() - t0 < 600 ? Math.max(700, this.everyMs) : this.everyMs);
     }
   }
 
   private async answer(gid: string, sdp: string) {
-    this.busy = true;
     const pc = new RTCPeerConnection({ iceServers: ICE });
     const chans: Record<string, RTCDataChannel> = {};
     const early: Uint8Array[] = [];
@@ -261,15 +291,13 @@ export class HostListener {
       const ans = await gathered(pc);
       await signal({ op: 'answer', code: this.code, key: this.key, gid, sdp: ans.sdp });
       if ((await ready) && !this.stopped) {
-        this.busy = false;
-        this.onGuest({ pc, fast: chans.fast, rel: chans.rel, early });
+        this.onGuest({ pc, fast: chans.fast, rel: chans.rel, early }, gid);
         return;
       }
     } catch {
       /* this guest could not be reached: listen on */
     }
     pc.close();
-    this.busy = false;
   }
 }
 
