@@ -28,6 +28,19 @@ if ($gid !== '' && (!is_string($gid) || !preg_match('/^[a-z0-9]{6,20}$/', $gid))
 if ($key !== '' && (!is_string($key) || !preg_match('/^[a-z0-9]{16,40}$/', $key))) out(['error' => 'bad key'], 400);
 if ($sdp !== '' && (!is_string($sdp) || strlen($sdp) > 20000 || strpos($sdp, 'v=0') !== 0)) out(['error' => 'bad sdp'], 400);
 
+// a poll may wait here for news (ms, capped): the two devices then meet in one round trip instead of several
+$wait = isset($in['wait']) && is_int($in['wait']) ? max(0, min(4000, $in['wait'])) : 0;
+
+/** Wait up to $ms for a file to appear. */
+function await_file($f, $ms) {
+  $end = microtime(true) + $ms / 1000;
+  while (!is_file($f) && microtime(true) < $end) {
+    usleep(40000);
+    clearstatcache(true, $f);
+  }
+  return is_file($f);
+}
+
 $dir = sys_get_temp_dir() . '/bladerift-p2p';
 if (!is_dir($dir)) @mkdir($dir, 0700, true);
 if (!is_dir($dir) || !is_writable($dir)) out(['error' => 'no storage'], 500);
@@ -64,7 +77,7 @@ switch ($op) {
     if ($own === '' && $full) out(['error' => 'busy'], 503);
     // claim the code, or keep it claimed (the file's age is the host's heartbeat)
     file_put_contents($keyFile, $key, LOCK_EX);
-    if (!is_file($base . '.offer')) out(['ok' => true]);
+    if (!await_file($base . '.offer', $wait)) out(['ok' => true]);
     $o = json_decode((string)@file_get_contents($base . '.offer'), true);
     @unlink($base . '.offer');
     if (!is_array($o) || !isset($o['gid'], $o['sdp'])) out(['ok' => true]);
@@ -82,7 +95,7 @@ switch ($op) {
   case 'poll-answer':
     if ($gid === '') out(['error' => 'missing'], 400);
     $f = $base . '.' . $gid . '.answer';
-    if (!is_file($f)) out(['ok' => true]);
+    if (!await_file($f, $wait)) out(['ok' => true]);
     $a = (string)@file_get_contents($f);
     @unlink($f);
     out(['sdp' => $a]);

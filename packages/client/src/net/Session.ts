@@ -175,6 +175,8 @@ export class Session extends Emitter<SessionEvents> {
         this.selfId = w.id;
         this.isHost = w.host;
         this.resume = w.resume;
+        // (a first ping now: only after the Hello is in, which a direct link's lossy channel could overtake)
+        this.transport?.send(encodePing(performance.now()));
         if (this.game) this.game.selfId = w.id;
         break;
       }
@@ -193,7 +195,7 @@ export class Session extends Emitter<SessionEvents> {
       case Msg.MatchStart: {
         const m = decodeJson<MatchStartMsg>(d);
         this.setRoster(m.roster);
-        this.game = new NetGame(m.settings, this.selfId, !!this.matchExists || this.target.kind === 'rtc', this.local);
+        this.game = new NetGame(m.settings, this.selfId, !!this.matchExists || this.target.kind === 'rtc', this.local, this.target.kind === 'rtc');
         this.game.load = this.roster.get(this.selfId)?.seat !== undefined && this.roster.get(this.selfId)!.seat >= 0 ? this.roster.get(this.selfId)!.load : null;
         this.emit('match', this.game);
         break;

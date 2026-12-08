@@ -130,10 +130,13 @@ export class NetGame {
     readonly online = false,
     /** Rooms in this page (practice, same device) send every tick. */
     readonly local = false,
+    /** A direct link to the host's page: every tick is sent too, so the opponent needs far less smoothing. */
+    readonly direct = false,
   ) {
     this.interpMax = online ? INTERP_MAX_ONLINE : INTERP_MAX;
     this.arena = getArena(settings.arenaId);
     if (local) this.interp = this.interpTarget = 1.5;
+    else if (direct) this.interp = this.interpTarget = 3;
   }
 
   // ---------------------------------------------------------------- clock
@@ -300,7 +303,7 @@ export class NetGame {
 
   private adaptDelay(sample: number, gap: number) {
     const late = Math.max(0, this.tickOffset - sample);
-    const interval = this.local ? 1 : SNAPSHOT_INTERVAL;
+    const interval = this.local || this.direct ? 1 : SNAPSHOT_INTERVAL;
     const ignore = this.interpMax - interval - INTERP_MARGIN;
     if (gap > 0 && gap < 500 && late <= ignore) {
       this.late[this.lateN % JITTER_WINDOW] = late;
@@ -311,7 +314,7 @@ export class NetGame {
         v.set(this.late.subarray(0, n));
         v.sort();
         const p95 = v[Math.min(n - 1, Math.floor(n * 0.95))];
-        const min = this.local ? 1 : INTERP_MIN;
+        const min = this.local || this.direct ? 1 : INTERP_MIN;
         this.interpTarget = Math.min(this.interpMax, Math.max(min, interval + p95 + INTERP_MARGIN));
       }
     }
