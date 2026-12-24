@@ -100,14 +100,17 @@ export function title(root: HTMLElement): () => void {
       santa.park(lane, moonAt);
     }
   };
-  // (the letters are read off the page, so their font comes first)
-  const css = getComputedStyle(logo);
-  void document.fonts.load(`${css.fontSize} ${css.fontFamily}`, logo.textContent ?? '').then(draw, draw);
   const resized = new ResizeObserver(() => {
     clearTimeout(timer);
     timer = window.setTimeout(draw, REDRAW_MS);
   });
-  resized.observe(root);
+  // (the letters are read off the page and the snow on them is kept, so nothing is drawn before their font is in)
+  const begin = () => {
+    draw();
+    if (!over) resized.observe(root);
+  };
+  const css = getComputedStyle(logo);
+  void document.fonts.load(`${css.fontSize} ${css.fontFamily}`, logo.textContent ?? '').then(begin, begin);
 
   let next = 0;
   const fly = () => {
