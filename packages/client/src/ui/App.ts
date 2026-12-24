@@ -19,7 +19,7 @@ import { sfx } from '../audio/Sfx';
 import { music } from '../audio/Music';
 import { announcer } from '../audio/Announcer';
 import { samples } from '../audio/Samples';
-import { applyPrefsToDocument, prefs, Prefs } from './prefs';
+import { applyPrefsToDocument, enterFullscreen, prefs, Prefs } from './prefs';
 import { Hud } from './Hud';
 import { colorOf, css } from './colors';
 import { checkForUpdate, CURRENT_RELEASE, updateReady } from '../update';
@@ -73,13 +73,11 @@ interface TrainState {
   arena: string;
 }
 
-/** Per-match counters for the records and the training readout. */
+/** Per-match counters for the records. */
 interface MatchStat {
   startedAt: number;
   bestCombo: number;
-  liveCombo: number;
   perfects: number;
-  totalDamage: number;
   /** The local fighter has been hit since the round started (a perfect round has none). */
   tookDamage: boolean;
 }
@@ -166,11 +164,13 @@ export class App {
   private runKind: 'arcade' | 'survival' | null = null;
   /** The match in progress: its label on the VS card, and its counters. */
   private label = 'Practice';
-  private stat: MatchStat = { startedAt: 0, bestCombo: 0, liveCombo: 0, perfects: 0, totalDamage: 0, tookDamage: false };
+  private stat: MatchStat = { startedAt: 0, bestCombo: 0, perfects: 0, tookDamage: false };
   /** The K.O. has faded the HUD and the touch controls; the next round's intro brings them back. */
   private koHidden = false;
   /** A local match holds still (its room skips ticks, its frame loop sleeps) while a card is over it (see setHold). */
   private localHold = false;
+  /** The match has not had its first tap yet (see enterFullscreen). */
+  private askFull = false;
   /** The pause between a match's end and its results screen. */
   private endTimer = 0;
   /** Counts the connection attempts, so one the player cancelled stops at its next answer (see joinOnline). */
@@ -207,6 +207,12 @@ export class App {
       this.applyVolumes();
     };
     document.addEventListener('pointerdown', unlock, { capture: true });
+    // the first tap of a match on a phone takes the whole screen (as the finger lifts: only then does the browser allow it)
+    document.addEventListener('pointerup', () => {
+      if (this.screen !== 'game' || !this.askFull) return;
+      this.askFull = false;
+      enterFullscreen();
+    }, { capture: true });
     document.addEventListener('keydown', unlock, { capture: true });
     // controllers: menus, pause, and a toast when one is plugged in or out (see PadNav)
     onPadPress(unlock);
@@ -820,7 +826,6 @@ export class App {
 
   /** The guest's side of a direct match: the host's page runs it, this session talks to it over the link. */
   private connectDirectGuest(code: string, link: DirectLink, resume = '', tries = 0) {
-    const wasGame = this.screen === 'game';
     this.leave(true);
     this.mode = 'online';
     this.code = code;
@@ -858,7 +863,6 @@ export class App {
       this.onlineMsg = '';
       this.toast('Reconnected to your friend');
     }
-    void wasGame;
   }
 
   /**
@@ -968,8 +972,9 @@ export class App {
       if (g0) for (const f of g0.fighters(performance.now())) prefetchHeroSprites(f.hero, this.game!.textures);
       this.show('game');
       clearTimeout(this.endTimer);
-      this.stat = { startedAt: performance.now(), bestCombo: 0, liveCombo: 0, perfects: 0, totalDamage: 0, tookDamage: false };
+      this.stat = { startedAt: performance.now(), bestCombo: 0, perfects: 0, tookDamage: false };
       this.koHidden = false;
+      this.askFull = true;
       if (this.trainingOn) this.mountTrainingUi();
       else this.dropTraining();
       const inputs: LocalPlayer[] = [];
@@ -1100,10 +1105,8 @@ export class App {
         if (e.v === me) this.stat.tookDamage = true;
         // (burning ticks are not combo hits: the sim numbers them 0)
         if (e.a !== me || e.v === me || e.n === 0) break;
-        this.stat.totalDamage += e.amt;
-        this.stat.liveCombo = e.n;
         this.stat.bestCombo = Math.max(this.stat.bestCombo, e.n);
-        // (the training overlay carries the damage, combo, hits and best readout; the HUD's own training line would sit on it)
+        // (the training overlay's damage, combo, hits and best readout)
         if (this.trainingOn) this.training?.setHit({ damage: e.amt, combo: e.n });
         break;
       default:

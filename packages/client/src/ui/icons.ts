@@ -36,4 +36,3 @@ export const artIconOf = (id: number) => art(ARTS[id] ?? 'i-art');
 /** The icon of a hero's signature Rift Art. */
 export const heroArtIcon = (hero: number) => artIconOf(heroOf(hero).art);
 export const crestIcon = (cls: number) => art(CRESTS[cls] ?? 'c-blank');
-export const ICON = { jump: art('i-jump'), roll: art('i-roll'), heal: art('i-heal'), art: art('i-art'), attack: art('i-attack') };

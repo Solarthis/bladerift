@@ -80,7 +80,6 @@ export function ramp(base: number, lit = 0.35, shade = 0.3, deep = 0.55): Ramp {
 /** Common palettes. */
 export const SKIN = { fair: ramp(0xf2c8a8, 0.3, 0.22, 0.45), warm: ramp(0xd9a07a, 0.3, 0.25, 0.5), tan: ramp(0xb07850, 0.3, 0.25, 0.5), pale: ramp(0xe8dcd4, 0.3, 0.2, 0.42), ash: ramp(0xb8b0b8, 0.25, 0.25, 0.5) };
 export const GOLD = ['#fff0a8', '#e9b64a', '#a8742a', '#5a3a14'];
-export const STEEL_RAMP = ['#f0f4fa', '#a9b4c8', '#68748f', '#3a4258'];
 export const LEATHER = ramp(0x5a3a28, 0.25, 0.3, 0.55);
 export const BONE = ['#fffaf0', '#e0d6c4', '#a89c88', '#5a5248'];
 
@@ -127,13 +126,6 @@ export function hairSpiky(api: ExtrasApi, mat: number = MAT.hair, n = 5, len = 2
     const tip = api.at('head', [Math.cos(a + 1.6) * (2 + len) - 0.8, 1.6 + Math.sin(a + 1.6) * (1.2 + len), ((i % 2) - 0.5) * 2]);
     api.sweep(base, tip, 1.1, 0.3, mat, PART.hair);
   }
-}
-
-/** Curly / voluminous hair: a cloud of balls round the skull. */
-export function hairCurly(api: ExtrasApi, mat: number = MAT.hair, r = 1.5) {
-  hairShort(api, mat, 1.02);
-  const pts: Vec[] = [[-2.4, 1.6, 1.2], [-2.6, 0, -1], [-1, 3, 0.8], [0.6, 3.2, -0.8], [-2, 2.6, -1.4], [1.8, 2.6, 1], [-2.9, -0.8, 0.6]];
-  for (const p of pts) api.sphere(api.at('head', p), r, mat, PART.hair);
 }
 
 /** A hood over the head (open at the face) falling onto the shoulders. */
@@ -213,22 +205,9 @@ export function mane(api: ExtrasApi, mat: number = MAT.fur, size = 1) {
   api.sweep(api.at('head', [-3, -1, 0]), api.at('chest', [-3.2, -1, 0]), 2.6 * size, 2 * size, mat, PART.hair);
 }
 
-/** A mask over the face (skull / cloth): recolours the face front. */
-export function faceMask(api: ExtrasApi, mat: number, lower = false) {
-  if (lower) api.ellipsoid(api.at('head', [1.2, -1, 0]), api.B.head.R, [2.3, 1.7, 2.6], mat, PART.acc);
-  else api.ellipsoid(api.at('head', [1, -0.3, 0]), api.B.head.R, [2.4, 2.9, 2.5], mat, PART.acc);
-}
-
 /** Chains wrapped round a limb segment (a few links) or slung across the chest. */
 export function chainLinks(api: ExtrasApi, a: Vec, b: Vec, mat: number = MAT.gold, n = 5, r = 0.6) {
   for (let i = 0; i <= n; i++) api.sphere(api.add(a, api.mul(api.sub(b, a), i / n)), r, mat, PART.acc2);
-}
-
-/** A peaked cap. */
-export function peakedCap(api: ExtrasApi, mat: number, band: number = MAT.dark) {
-  api.ellipsoid(api.at('head', [-0.2, 2.2, 0]), api.B.head.R, [3.4, 1.5, 3.2], mat, PART.acc);
-  api.ellipsoid(api.at('head', [-0.2, 1.3, 0]), api.B.head.R, [3.3, 0.6, 3.1], band, PART.acc2);
-  api.ellipsoid(api.at('head', [2.6, 1.1, 0]), api.B.head.R, [1.6, 0.35, 2.4], band, PART.acc2);
 }
 
 /** A book held at the far hand. */

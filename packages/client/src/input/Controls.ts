@@ -152,11 +152,6 @@ function loadKeys() {
   for (const m of Object.values(active)) for (const codes of Object.values(m)) for (const c of codes) GAME_KEYS.add(c);
 }
 
-/** The bindings a scheme uses now (the solo remap included). */
-export function keyBindings(scheme: KeyScheme): KeyMap {
-  return active[scheme];
-}
-
 /** How-to labels for a scheme. A remapped solo action is named from its key codes; the rest keep the hand-written names. */
 export function keyLabels(scheme: KeyScheme): Record<keyof KeyMap, string> {
   const labels = { ...KEY_LABEL[scheme] };

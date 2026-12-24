@@ -1672,11 +1672,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * A layered hit spark at the contact point: a white core flash (two frames), a jagged starburst in the attacker's spark
-   * colour, directional streaks along the blow, and particles. `str` scales it (light ~0.8, heavy ~1.5); heavies and crits
-   * add a long white streak through the victim and an X slash. None of it freezes in hit-stop.
-   */
-  /**
    * The hit spark, drawn like a fighting game's (MUGEN reference, docs/feel/mugen-reference.md): an OPAQUE starburst in
    * the attacker's colour with a dark rim and a white-hot core, about half a body across (bigger for heavier blows),
    * that grows in two frames, holds through the whole hit-stop and breaks up as it ends. Its jagged rays are redrawn

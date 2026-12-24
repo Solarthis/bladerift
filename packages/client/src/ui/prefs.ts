@@ -3,8 +3,8 @@
  * possible.
  *
  * The saved blob carries a schema version (`v`). A blob without one is v1 (the first settings: master volume, shake,
- * vibration, faceMove, highRefresh, fullscreen, damageNumbers). Loading a v1 blob keeps every value it had; the keys
- * added since start at their defaults. Unknown or malformed values are replaced by defaults on load, so the rest of
+ * vibration, highRefresh, fullscreen). Loading a v1 blob keeps every value it had; the keys added since start at their
+ * defaults, and a key no longer in use is dropped. Unknown or malformed values are replaced by defaults on load, so the rest of
  * the game can trust every field.
  */
 
@@ -16,14 +16,10 @@ export const KEY_ACTIONS: readonly KeyAction[] = ['left', 'right', 'down', 'jump
 export type Quality = 'high' | 'low';
 
 export interface Prefs {
-  /** Floating damage numbers on hits you deal. */
-  damageNumbers: boolean;
   /** Screen shake strength 0..1 (explosions, hits, recoil). */
   shake: number;
   /** Phone vibration on bursts, hits and shield cracks. */
   haptics: boolean;
-  /** When not aiming, your soldier turns to face the way you run (touch). */
-  faceMove: boolean;
   /** Run the game on every display frame on 90-144 Hz screens (otherwise paced to ~60 fps: even, cooler, longer battery). */
   highRefresh: boolean;
   /** Go fullscreen (and lock landscape) on the first tap of a match where the browser allows it (Android). */
@@ -60,10 +56,8 @@ const MAX_CODES = 3;
 const CODE = /^[A-Za-z0-9]{1,24}$/;
 
 const DEFAULTS: Prefs = {
-  damageNumbers: true,
   shake: 1,
   haptics: true,
-  faceMove: true,
   highRefresh: false,
   fullscreen: true,
   volume: 0.8,
@@ -110,10 +104,8 @@ function keysOf(x: unknown): Prefs['keys'] {
 function normalize(src: unknown): Prefs {
   const p = (src && typeof src === 'object' ? src : {}) as Record<string, unknown>;
   return {
-    damageNumbers: bool(p.damageNumbers, DEFAULTS.damageNumbers),
     shake: num(p.shake, 0, 1, DEFAULTS.shake),
     haptics: bool(p.haptics, DEFAULTS.haptics),
-    faceMove: bool(p.faceMove, DEFAULTS.faceMove),
     highRefresh: bool(p.highRefresh, DEFAULTS.highRefresh),
     fullscreen: bool(p.fullscreen, DEFAULTS.fullscreen),
     volume: num(p.volume, 0, 1, DEFAULTS.volume),
@@ -197,8 +189,8 @@ export function withKeyOverrides(base: Record<KeyAction, string[]>): Record<KeyA
 export const canFullscreen = () => !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
 
 /**
- * On a touch device: enter fullscreen and lock landscape (needs a user gesture: called from the Practice / Join /
- * Start taps). The address bar no longer takes space and edge swipes stop pulling the page.
+ * On a touch device: enter fullscreen and lock landscape (needs a user gesture: called on the taps of a match). The
+ * address bar no longer takes space and edge swipes stop pulling the page.
  */
 export function enterFullscreen() {
   if (!prefs().fullscreen || !canFullscreen() || document.fullscreenElement || !matchMedia('(pointer: coarse)').matches) return;

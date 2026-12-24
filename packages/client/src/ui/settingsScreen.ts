@@ -48,7 +48,7 @@ const ACTION_NAMES: Record<KeyAction, string> = {
 };
 
 const NUM_PREFS = ['volume', 'musicVol', 'sfxVol', 'voiceVol', 'shake', 'touchScale', 'touchOpacity'] as const;
-const BOOL_PREFS = ['haptics', 'highRefresh', 'fullscreen', 'damageNumbers', 'faceMove', 'leftHanded', 'festive'] as const;
+const BOOL_PREFS = ['haptics', 'highRefresh', 'fullscreen', 'leftHanded', 'festive'] as const;
 type NumPref = (typeof NUM_PREFS)[number];
 type BoolPref = (typeof BOOL_PREFS)[number];
 const isNumPref = (k: string | undefined): k is NumPref => (NUM_PREFS as readonly string[]).includes(k ?? '');
@@ -119,7 +119,6 @@ function videoTab(p: Prefs): string {
     ${slider('shake', 'Screen shake', 'Explosions, hits and recoil', 0, 1, 0.1, p.shake)}
     ${check('highRefresh', 'High refresh rate', 'Every frame on 90-144 Hz screens. Uses more battery', p.highRefresh)}
     ${check('fullscreen', 'Fullscreen in matches', 'Android: fullscreen and landscape on the first tap', p.fullscreen)}
-    ${check('damageNumbers', 'Damage numbers', 'Floating numbers on hits you deal', p.damageNumbers)}
   </section>`;
 }
 
@@ -174,7 +173,6 @@ function touchCard(p: Prefs): string {
     ${slider('touchScale', 'Size', 'Stick and buttons', 0.8, 1.3, 0.05, p.touchScale)}
     ${slider('touchOpacity', 'Opacity', 'How solid the controls look', 0.3, 1, 0.05, p.touchOpacity)}
     ${check('leftHanded', 'Left-handed', 'Swap the stick and the buttons', p.leftHanded)}
-    ${check('faceMove', 'Face where I run', 'When not aiming, turn to the way you move', p.faceMove)}
     ${touchPreview(p)}
   </section>`;
 }

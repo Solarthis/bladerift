@@ -273,35 +273,7 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .credit { color: var(--dim); font-size: 11px; opacity: 0.6; margin-top: 4px; }
 
 /* ------------------------------------------------------------------ fighter */
-.fighter-grid { display: grid; grid-template-columns: minmax(200px, 250px) 1fr; gap: 12px; align-items: start; }
-.preview-card { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-#preview {
-  width: 180px;
-  height: 180px;
-  image-rendering: pixelated;
-  background: radial-gradient(circle at 50% 60%, rgba(233, 182, 74, 0.22), transparent 68%);
-  border-radius: 14px;
-  border: 1px solid var(--line);
-}
 #fname { width: 100%; text-align: center; font-weight: 800; }
-.sws { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.sw {
-  width: 30px;
-  height: 30px;
-  min-height: 0;
-  padding: 0;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.45), transparent 40%), var(--c);
-  border: 2px solid rgba(0, 0, 0, 0.55);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
-}
-.sw:hover { background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.45), transparent 40%), var(--c); border-color: rgba(255, 255, 255, 0.5); }
-.sw:active { transform: scale(0.92); }
-.sws.small .sw { width: 22px; height: 22px; }
-.sw.on { outline: 3px solid var(--gold-hi); outline-offset: 2px; }
-.gear-card h3 { margin: 10px 0 6px; font-size: 15px; font-family: var(--display); font-weight: 400; letter-spacing: 0.4px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.gear-card h3:first-child { margin-top: 0; }
-.gear-card h3 small { color: var(--dim); font-family: var(--font); font-weight: 600; font-size: 12px; }
 .tiles { display: flex; flex-wrap: wrap; gap: 6px; }
 .tile {
   width: 86px;
@@ -478,7 +450,6 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   text-align: center;
   box-shadow: none;
 }
-.seat-pv { width: 88px; height: 88px; image-rendering: pixelated; }
 /* VS: a badge on a thin rift line between the two cards */
 .seats .vs {
   position: relative;
@@ -1057,9 +1028,7 @@ body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline
 .tb-art.ready { opacity: 1; border-color: var(--gold-hi, #ffd98a); animation: artReady 0.9s ease-in-out infinite alternate; }
 @keyframes artReady { from { box-shadow: 0 0 6px rgba(255, 217, 138, 0.5); } to { box-shadow: 0 0 22px rgba(255, 217, 138, 0.95); } }
 
-/* HUD: class crest and Rift gauge */
-.hp-crest { width: 22px; height: 22px; border-radius: 5px; margin: 0 6px 0 0; box-shadow: 0 1px 3px #000; }
-.hp-side.right .hp-crest { margin: 0 0 0 6px; }
+/* HUD: Rift gauge */
 .rift-row { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
 .hp-side.right .rift-row { flex-direction: row-reverse; }
 .rift { position: relative; flex: 0 0 52%; height: 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(255, 230, 190, 0.25); overflow: hidden; }
@@ -1074,20 +1043,12 @@ body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline
 .tiles.classes .cls { width: 74px; padding: 4px; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; }
 .cls img { width: 52px; height: 52px; border-radius: 8px; }
 .cls.on { border-color: var(--gold, #e9b64a); background: rgba(233, 182, 74, 0.18); }
-.class-info { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: start; margin: 8px 0 4px; }
-.class-info .crest { width: 64px; height: 64px; border-radius: 10px; }
-.class-info p { margin: 4px 0; color: var(--dim); font-size: 13px; }
-.class-info small { color: var(--gold, #e9b64a); }
 .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; }
 .stat { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
 .stat span { width: 48px; }
 .stat i { display: flex; gap: 2px; }
 .stat b, .stat em { width: 12px; height: 6px; border-radius: 2px; background: var(--gold, #e9b64a); }
 .stat em { background: rgba(255, 255, 255, 0.12); }
-.art-box { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; background: rgba(122, 74, 200, 0.14); border: 1px solid rgba(192, 156, 255, 0.3); border-radius: 10px; padding: 6px; }
-.art-box img { width: 52px; height: 52px; border-radius: 8px; }
-.art-box small { color: #c09cff; display: block; }
-.art-box p { margin: 2px 0 0; font-size: 12px; color: var(--dim); }
 .tile img { border-radius: 6px; }
 .tile.locked { cursor: default; }
 .seat-class { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
@@ -1142,13 +1103,8 @@ body.portrait #rotate {
 /* ------------------------------------------------------------------ short landscape phones */
 /* (the menu screens size themselves with clamp(.., vh, ..); this block only trims what clamp cannot) */
 @media (max-height: 500px) {
-  .fighter-grid { grid-template-columns: 200px 1fr; gap: 8px; }
   .card { padding: 10px; }
-  #preview { width: 112px; height: 112px; }
-  .preview-card { gap: 6px; }
   #fname { padding: 6px 10px; }
-  .gear-card h3 { margin: 6px 0 4px; font-size: 13px; }
-  .gear-card h3 small { font-size: 11px; }
   .done { margin-top: 6px; min-height: 40px; }
   button.big { min-width: 200px; min-height: 46px; padding: 8px 20px; font-size: 18px; }
   .title-wrap { gap: 6px; }
@@ -1162,9 +1118,6 @@ body.portrait #rotate {
   .tiles::-webkit-scrollbar { display: none; }
   .tile { flex: none; width: 74px; min-height: 60px; padding: 4px 3px; font-size: 11px; }
   .tile img { height: 24px; }
-  .sws { gap: 6px; }
-  .sw { width: 22px; height: 22px; }
-  .sws.small .sw { width: 18px; height: 18px; }
   .big-num { font-size: 36px; }
   .hud-mid { padding: 2px 12px 4px; }
   .hud-banner.ready { font-size: clamp(28px, 13vh, 56px); }

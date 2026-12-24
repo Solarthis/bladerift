@@ -181,12 +181,10 @@ const MOVE_THROW = 18;
 /** The K.O. tips a hero with no lying drawing this far back onto the floor (degrees, negative = backward). */
 const KO_TIP = -80;
 
-/** The animation and frame for a fighter right now; falls back through simpler animations if the atlas lacks one. */
-export function spriteFrameFor(v: ViewFighter, ctx: SpriteCtx, meta: SpriteAtlasMeta): string {
-  return spritePoseFor(v, ctx, meta).frame;
-}
-
-/** The frame and its visual offsets (lunge, hit-stop jitter, squash, knockdown tilt and bounce) for a fighter right now. */
+/**
+ * The frame and its visual offsets (lunge, hit-stop jitter, squash, knockdown tilt and bounce) for a fighter right now;
+ * falls back through simpler animations if the atlas lacks one.
+ */
 export function spritePoseFor(v: ViewFighter, ctx: SpriteCtx, meta: SpriteAtlasMeta): SpritePose {
   const pose: SpritePose = { frame: '', dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 };
   pose.frame = pickFrame(v, ctx, meta, pose);

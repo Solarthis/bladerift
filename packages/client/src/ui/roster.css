@@ -76,5 +76,3 @@
 .update-btn:hover { background: rgba(255, 255, 255, 0.16); }
 .update-btn.ready { background: linear-gradient(180deg, #ffd98a, #e9a93a); color: #2a1406; box-shadow: 0 0 14px rgba(233, 182, 74, 0.55); }
 .update-btn.inline { position: static; }
-.update-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: 13px; color: var(--dim); }
-.update-row b { color: var(--ink); font-weight: 800; }

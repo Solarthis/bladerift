@@ -1,4 +1,4 @@
-import { ARTS, classOf, FIGHTER, GameEvent, hasCrescent, heroClass, heroOf, isRanged, RIFT, RosterEntry, SKILLS, slotFor, WEAPONS } from '@bladerift/shared';
+import { ARTS, FIGHTER, GameEvent, hasCrescent, heroClass, heroOf, isRanged, RIFT, RosterEntry, SKILLS, slotFor, WEAPONS } from '@bladerift/shared';
 import type { NetGame, ViewFighter } from '../net/NetGame';
 import { colorOf, css } from './colors';
 import { artIconOf, skillIcon, weaponIcon } from './icons';
@@ -28,8 +28,6 @@ const INTRO_ROUND = 0.5;
 const TICK_RATE = 60;
 /** The super gauge's notch: EX from half, MAX when full (reference: a LEVEL badge per super stock). */
 const RIFT_EX = 0.5;
-/** How long a centre-screen result word (announceResult) holds. */
-const RESULT_MS = 1600;
 
 interface Combo {
   n: number;
@@ -100,11 +98,6 @@ export class Hud {
   private vsSides: [VsSide, VsSide];
   private vsKey = '';
   private net: HTMLElement;
-  /** The training readout under the clock (setTrainingInfo). */
-  private train: HTMLElement;
-  private trainDmg: HTMLElement;
-  private trainCombo: HTMLElement;
-  private trainBest: HTMLElement;
   private bannerUntil = 0;
   private bannerKey = '';
   private combo: [Combo, Combo] = [
@@ -134,8 +127,7 @@ export class Hud {
     </div>`;
     const combo = (cls: string) => `<div class="combo-big ${cls}"><b class="cb-n" data-n="2">2</b><span class="cb-l">HITS!</span></div>`;
     const vsSide = (cls: string) => `<div class="hud-vs-side ${cls}"><b class="hud-vs-name"></b></div>`;
-    const train = `<div class="hud-train"><span>DMG <b class="tr-dmg">0</b></span><span class="tr-c">COMBO <b class="tr-combo">0</b></span><span class="tr-b">BEST <b class="tr-best">0</b></span></div>`;
-    this.root.innerHTML = `${side('left')}<div class="hud-mid"><div class="hud-round"></div><div class="hud-clock">90</div>${train}</div>${side('right')}
+    this.root.innerHTML = `${side('left')}<div class="hud-mid"><div class="hud-round"></div><div class="hud-clock">90</div></div>${side('right')}
       <div class="hud-vs">${vsSide('l')}<span class="hud-vs-x">VS</span>${vsSide('r')}</div>
       <button class="hud-menu" aria-label="Menu">II</button>
       ${combo('left')}${combo('right')}
@@ -183,10 +175,6 @@ export class Hud {
     this.round = this.root.querySelector('.hud-round')!;
     this.banner = this.root.querySelector('.hud-banner')!;
     this.net = this.root.querySelector('.hud-net')!;
-    this.train = this.root.querySelector('.hud-train')!;
-    this.trainDmg = this.root.querySelector('.tr-dmg')!;
-    this.trainCombo = this.root.querySelector('.tr-combo')!;
-    this.trainBest = this.root.querySelector('.tr-best')!;
     this.root.querySelector('.hud-menu')!.addEventListener('click', () => this.onMenu?.());
   }
 
@@ -384,40 +372,18 @@ export class Hud {
   }
 
   /**
-   * A big centre-screen word for the lead to call (PERFECT, TIME OVER, DRAW): the same slam-in as the other banners,
-   * in `color` (any CSS colour) when given, else white.
-   */
-  announceResult(text: string, color?: string) {
-    this.showBanner(text, RESULT_MS, 'result', undefined, true, '', color);
-  }
-
-  /**
    * Fades the HUD out (true) or back in (false): the panels, clock, combo counter, VS band, pause button and ping.
-   * The banners stay up, so a K.O. or announceResult still reads over a hidden HUD (the K.O. slow-mo).
+   * The banners stay up, so a K.O. still reads over a hidden HUD (the K.O. slow-mo).
    */
   setHidden(hidden: boolean) {
     this.root.classList.toggle('faded', hidden);
   }
 
-  /**
-   * The training readout under the clock: total damage, the live combo and the best combo this session.
-   * `null` hides it.
-   */
-  setTrainingInfo(info: { damage: number; combo: number; maxCombo: number } | null) {
-    this.train.classList.toggle('on', !!info);
-    if (!info) return;
-    setText(this.trainDmg, String(Math.round(info.damage)));
-    setText(this.trainCombo, String(info.combo));
-    setText(this.trainBest, String(info.maxCombo));
-  }
-
   /** A comic slam-in banner (ui/hud.css: scale-in with overshoot, a light ring and rays behind it); `sub` is a small second line. */
-  private showBanner(text: string, ms: number, cls: string, accent?: number, fresh = false, sub = '', color?: string) {
+  private showBanner(text: string, ms: number, cls: string, accent?: number, fresh = false, sub = '') {
     const b = this.banner;
     if (accent === undefined) b.style.removeProperty('--ac');
     else b.style.setProperty('--ac', css(accent));
-    if (color === undefined) b.style.removeProperty('color');
-    else b.style.color = color;
     const className = `hud-banner on ${cls}`;
     const key = `${text}|${sub}`;
     if (fresh || this.bannerKey !== key || b.className !== className) {

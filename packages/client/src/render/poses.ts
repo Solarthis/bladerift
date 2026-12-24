@@ -4,7 +4,7 @@
  * onto Bladerift's startup / active / recovery ticks so what you see is exactly when the hit can land.
  */
 import { lookMove } from './fxmap';
-import { Act, ArtId, FIGHTER, heroOf, heroWeapon, lookWeapon, MOVE_AIR, MOVE_ART, MOVE_CHARGED, MOVE_PLUNGE, moveOf, SKILLS, TICK_RATE, WEAPONS, WeaponId } from '@bladerift/shared';
+import { Act, ArtId, FIGHTER, heroOf, heroWeapon, lookWeapon, MOVE_AIR, MOVE_ART, MOVE_CHARGED, MOVE_PLUNGE, moveOf, SKILLS, WeaponId } from '@bladerift/shared';
 // @ts-expect-error - plain JS vendor module
 import { lerpPose } from '../vendor/pixelfx/core/act.js';
 
@@ -524,9 +524,3 @@ export function poseFor(v: ViewFighter, ctx: PoseCtx): Pose {
     }
   }
 }
-
-/** Does this move's track show after-images right now? (The renderer adds ghosts.) */
-export const ghosting = (p: Pose) => !!p.ghost;
-
-export const SECONDS_PER_TICK = 1 / TICK_RATE;
-void WEAPONS;
