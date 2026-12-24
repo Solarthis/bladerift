@@ -6,6 +6,7 @@ import {
 } from '@bladerift/shared';
 import { BootScene } from '../game/BootScene';
 import { GameScene, LocalPlayer } from '../game/GameScene';
+import { FramePacer, installPacer } from '../game/pacing';
 import { connectedPads, controlPrefs, GamepadSource, InputSource, isTouchDevice, keyLabels, KEY_LABEL, KeyboardSource, KeyScheme, MergedSource, PAD_LABELS, refreshControls, TouchSource } from '../input/Controls';
 import { onPadConnection, onPadPress, setPause, startPadNav } from '../input/PadNav';
 import { Profile, Session } from '../net/Session';
@@ -26,6 +27,7 @@ import { crestIcon, heroArtIcon, heroStanceIcon, heroWeaponIcon, skillIcon } fro
 import { startTitleShowcase } from './titleShowcase';
 import { heroDrawable, prefetchHeroSprites } from '../render/spriteFighter';
 import { prefetchArena } from '../render/arenaArt';
+import { startPrebake, stopPrebake } from '../render/prebake';
 import { warmAllAtlases } from '../render/atlasStore';
 import { measureViewport, setViewport, viewH, viewW } from './viewport';
 import { mountHeroSelect } from './heroSelect';
@@ -127,6 +129,8 @@ export class App {
   private screen: Screen = 'title';
   private game: Phaser.Game | null = null;
   private booted = false;
+  /** Runs the match near 60 steps a second whatever the screen's rate (Settings: high refresh rate runs them all). */
+  private pacer = new FramePacer();
   /** The background download of every hero atlas has been started (once per page). */
   private warmed = false;
   private profiles: [Profile, Profile] = [loadProfile(0), loadProfile(1)];
@@ -283,7 +287,13 @@ export class App {
       input: { keyboard: false, gamepad: false },
       audio: { noAudio: true },
     });
-    this.game.events.once('booted', () => (this.booted = true));
+    this.pacer.full = prefs().highRefresh;
+    installPacer(this.game.loop, this.pacer);
+    this.game.events.once('booted', () => {
+      this.booted = true;
+      // (a match asked for meanwhile starts within this very frame: startGameView)
+      this.game!.events.once('postrender', () => this.screen !== 'game' && this.rest());
+    });
   }
 
   // ------------------------------------------------------------------ screens
@@ -613,6 +623,7 @@ export class App {
       onChange: (p) => {
         sfx.volume = p.volume;
         this.applyVolumes(p);
+        this.pacer.full = p.highRefresh;
         refreshControls();
         applyPrefsToDocument();
       },
@@ -979,6 +990,8 @@ export class App {
       this.inputs = inputs;
       const hud = (this.hud = new Hud(this.ui));
       this.hud.onMenu = () => this.confirmLeave();
+      stopPrebake();
+      this.wakeLoop();
       const scene = this.game!.scene.getScene('game') as GameScene;
       scene.ready = false;
       this.game!.scene.start('game', { players: inputs, primary: this.sessions[0] });
@@ -1367,8 +1380,9 @@ export class App {
   }
 
   private endGameView() {
-    this.setHold(false);
+    this.localHold = false;
     this.game?.scene.stop('game');
+    this.rest();
     this.hud?.destroy();
     this.hud = null;
     this.touch?.destroy();
@@ -1399,6 +1413,22 @@ export class App {
     };
   }
 
+  /** No match on screen: the frame loop sleeps (nothing of the canvas shows behind a menu), and effects are baked ahead. */
+  private rest() {
+    this.game?.loop.sleep();
+    if (this.game) startPrebake(this.game.scene.getScene('boot'));
+  }
+
+  /** The frame loop runs again, with no time owed and the canvas at the window's size. */
+  private wakeLoop() {
+    const g = this.game!;
+    if (g.loop.running) return;
+    g.scale.dirty = true;
+    g.loop.resetDelta();
+    // (wake() steps once before it returns)
+    g.loop.wake();
+  }
+
   /**
    * Holds the local match still, or lets it go on: the room skips its ticks and the frame loop sleeps, so nothing moves,
    * no press queues up and a paused phone stays cool. Only this device's own match can wait: online ones run on.
@@ -1406,15 +1436,11 @@ export class App {
   private setHold(on: boolean) {
     if (on === this.localHold || (on && !this.isLocalMatch())) return;
     this.localHold = on;
-    const loop = this.game?.loop;
-    if (on) loop?.sleep();
-    else {
-      // (whatever was pressed over the card is dropped)
-      for (const p of this.inputs) p.input.read();
-      (this.game?.scene.getScene('game') as GameScene | null)?.resync();
-      loop?.resetDelta();
-      loop?.wake();
-    }
+    if (on) return this.game!.loop.sleep();
+    // (whatever was pressed over the card is dropped)
+    for (const p of this.inputs) p.input.read();
+    (this.game!.scene.getScene('game') as GameScene).resync();
+    this.wakeLoop();
   }
 
   /** The match runs in this page for this device alone (practice, runs, training, two players). */
@@ -1429,11 +1455,8 @@ export class App {
     // (after Phaser's own resize listener, which clears the canvas)
     requestAnimationFrame(() => {
       if (!this.localHold) return;
-      g.scale.dirty = true;
-      // (wake() steps once before it returns)
       g.events.once('postrender', () => this.localHold && g.loop.sleep());
-      g.loop.resetDelta();
-      g.loop.wake();
+      this.wakeLoop();
     });
   }
 
@@ -1479,7 +1502,6 @@ export class App {
     if (this.screen === 'game') this.endGameView();
     this.listener?.stop();
     this.listener = null;
-    this.setHold(false);
     this.direct = false;
     for (const s of this.sessions) s.close();
     this.sessions = [];

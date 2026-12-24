@@ -229,7 +229,6 @@
   bottom: 0;
   width: 0;
   background: linear-gradient(90deg, #ffe08a, #ff9a2a);
-  transition: width 0.1s linear;
 }
 .hud .hp-side.right .hp-heat i { left: auto; right: 0; }
 .hud .hp-heat span { display: none; }
@@ -252,7 +251,7 @@
 @keyframes heat-blink { 50% { filter: brightness(1.5); } }
 /* the Sun Crescent (Richard's heavy): the strip in gold, refilling while it recharges, shimmering when B will throw it */
 .hud .hp-side.crescent .hp-heat { display: block; box-shadow: inset 0 0 0 1px rgba(255, 216, 106, 0.3); }
-.hud .hp-side.crescent .hp-heat i { background: linear-gradient(90deg, #b8781a, #ffd86a 70%, #fff4c8); transition: width 0.06s linear; }
+.hud .hp-side.crescent .hp-heat i { background: linear-gradient(90deg, #b8781a, #ffd86a 70%, #fff4c8); }
 .hud .hp-side.crescent .hp-heat.ready i {
   background: linear-gradient(90deg, #d8901a, #ffd86a 35%, #fffbe8 50%, #ffd86a 65%, #d8901a);
   background-size: 220% 100%;

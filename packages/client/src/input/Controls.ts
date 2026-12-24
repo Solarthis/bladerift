@@ -771,16 +771,22 @@ export class TouchSource implements InputSource {
     set('heal', 'assets/art/i-heal.jpg');
     set('block', 'assets/art/i-block.jpg');
     set('stance', s.stanceIcon || 'assets/art/i-stance.jpg');
-    const cd = (id: string, v: number) => this.btnEls.get(id)!.style.setProperty('--cd', String(Math.max(0, Math.min(1, v))));
+    // (a hundredth is finer than the eye here, and a write that changes nothing would still restyle the tile)
+    const put = (id: string, name: '--cd' | '--fill', v: number) => {
+      const el = this.btnEls.get(id)!;
+      const val = (Math.ceil(Math.max(0, Math.min(1, v)) * 100) / 100).toFixed(2);
+      if (el.style.getPropertyValue(name) !== val) el.style.setProperty(name, val);
+    };
+    const cd = (id: string, v: number) => put(id, '--cd', v);
     cd('skill', s.skillCd);
     cd('roll', s.rollCd);
     cd('a', s.reload);
     cd('b', Math.max(s.reload, s.crescent));
     // the Art tile fills from the bottom with the gauge and glows when ready
     const art = this.btnEls.get('art')!;
-    art.style.setProperty('--fill', String(Math.max(0, Math.min(1, s.rift))));
+    put('art', '--fill', s.rift);
     const ready = s.rift >= 1;
-    art.classList.toggle('ready', ready);
+    if (ready !== this.artWasReady) art.classList.toggle('ready', ready);
     this.artReady = ready;
     this.setRest('art');
     // the readout: the charge while it fills, READY once it glows
@@ -790,8 +796,9 @@ export class TouchSource implements InputSource {
     if (ready && !this.artWasReady) this.maybeHint();
     this.artWasReady = ready;
     const heal = this.btnEls.get('heal')!;
-    heal.querySelector('em')!.textContent = String(s.flask);
-    heal.classList.toggle('empty', s.flask <= 0);
+    const flasks = heal.querySelector('em')!;
+    if (flasks.textContent !== String(s.flask)) flasks.textContent = String(s.flask);
+    if (heal.classList.contains('empty') !== s.flask <= 0) heal.classList.toggle('empty', s.flask <= 0);
     this.flaskEmpty = s.flask <= 0;
     this.setRest('heal');
   }

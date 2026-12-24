@@ -113,11 +113,7 @@ function audioTab(p: Prefs): string {
 }
 
 function videoTab(p: Prefs): string {
-  const hint = p.qualityHint && p.quality !== 'low'
-    ? `<div class="st-note st-hint"><span>This phone dropped frames in a match. Low keeps the game smooth.</span><button type="button" data-act="use-low">Use Low</button></div>`
-    : '';
   return `<section class="card st-card"><h3>Picture</h3>
-    ${hint}
     ${qualitySeg(p.quality)}
     ${seasonOpen() ? check('festive', 'Christmas theme', 'Snow and Santa on the title, through 5 January', p.festive) : ''}
     ${slider('shake', 'Screen shake', 'Explosions, hits and recoil', 0, 1, 0.1, p.shake)}
@@ -249,7 +245,7 @@ export function mountSettings(root: HTMLElement, opts: SettingsOptions): { destr
     pv.classList.toggle('lh', p.leftHanded);
   };
 
-  /** Quality buttons and the suggestion note, updated in place (no re-render, so the focus stays put). */
+  /** The quality buttons, updated in place (no re-render, so the focus stays put). */
   const paintQuality = () => {
     const q = prefs().quality;
     root.querySelectorAll<HTMLElement>('[data-q]').forEach((b) => {
@@ -257,7 +253,6 @@ export function mountSettings(root: HTMLElement, opts: SettingsOptions): { destr
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
-    if (q === 'low') root.querySelector('.st-hint')?.remove();
   };
 
   /** Swap semantics: the new key takes the action's place, and a key another action had gives up its old key. */
@@ -289,7 +284,6 @@ export function mountSettings(root: HTMLElement, opts: SettingsOptions): { destr
       if (t.dataset.q) {
         const q: Quality = t.dataset.q === 'low' ? 'low' : 'high';
         setPref('quality', q);
-        if (q === 'low') setPref('qualityHint', false);
         emit();
         paintQuality();
         return;
@@ -307,12 +301,6 @@ export function mountSettings(root: HTMLElement, opts: SettingsOptions): { destr
           break;
         case 'update':
           opts.onUpdate?.();
-          break;
-        case 'use-low':
-          setPref('quality', 'low');
-          setPref('qualityHint', false);
-          emit();
-          paintQuality();
           break;
         case 'reset-keys':
           pending = null;

@@ -5,10 +5,11 @@ import {
 import type { NetGame, ViewFighter } from '../net/NetGame';
 import type { Session } from '../net/Session';
 import { touchLeftHanded, type InputSource } from '../input/Controls';
-import { bakeFrames, FighterCanvas, fighterLut, FxModule, FxSprite, paintLive, PIX, Pose, prewarmEffects } from '../render/pixel';
+import { bakeFrames, FighterCanvas, fighterLut, FxModule, FxSprite, paintLive, PIX, Pose, prewarmEffects, trimBakes } from '../render/pixel';
 import { poseFor } from '../render/poses';
 import { warmFighter } from '../render/warm';
 import { heroHasSprites, heroSpritesReady, loadHeroSprites, spritesPending, SpriteFighterView } from '../render/spriteFighter';
+import { MATCH_EFFECTS } from '../render/prebake';
 import { arcFor, ArcShape, energyForMove, FX, heroEnergy, HeroEnergy, PAL, shadeColor, swingFx, whiten } from '../render/fxmap';
 import { DODGE_SOUNDS, sfx, SKILL_SOUNDS } from '../audio/Sfx';
 import { samples } from '../audio/Samples';
@@ -619,6 +620,7 @@ export class GameScene extends Phaser.Scene {
     this.roundHurt.clear();
     this.lastPhase = null;
     this.introAt = null;
+    trimBakes(this.textures, MATCH_EFFECTS);
   }
 
   /** The match goes on after a hold: no ticks are owed for the time it waited. */
@@ -650,12 +652,8 @@ export class GameScene extends Phaser.Scene {
     this.arenaCull = arenaCullables(this, before);
     this.stage = new StageLights(this, this.arenaView.ambient, this.arenaView.lights);
     this.stage.shapes = this.arenaView.shapes;
-    // the hits and swings of every weapon, baked in the background from the start of the match
-    prewarmEffects(this, [
-      [FX.hitSpark, {}], [FX.critHit, {}], [FX.bluntHit, {}], [FX.parry, {}], [FX.shieldBlock, {}], [FX.heavyLanding, {}], [FX.heal, {}], [FX.poof, {}],
-      [FX.swordSlash, {}], [FX.doubleSlash, {}], [FX.spinSlash, {}], [FX.scytheReap, {}], [FX.thrust, {}], [FX.spearSweep, {}], [FX.claw, { palette: PAL.cyan }],
-      [FX.daggerFlurry, {}], [FX.heavyCleave, {}],
-    ]);
+    // the effects nearly every match shows, baked in the background (usually done already, on the menus)
+    prewarmEffects(this, MATCH_EFFECTS);
     this.camX = arena.w / 2;
     this.camY = arena.floor - 200;
     this.vecB = this.add.graphics().setDepth(9);

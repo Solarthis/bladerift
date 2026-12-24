@@ -101,7 +101,6 @@
 .rift-fill {
   background: linear-gradient(180deg, #e6d2ff, #9a6ae6 55%, #5a2fb0);
   box-shadow: 0 0 8px rgba(176, 122, 255, 0.7);
-  transition: width 0.15s;
 }
 .rift-pct {
   position: absolute;

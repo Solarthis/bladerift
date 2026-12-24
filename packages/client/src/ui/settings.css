@@ -127,7 +127,7 @@
 .st .st-seg button + button { border-left: 1px solid var(--line); }
 .st .st-seg button.on { background: linear-gradient(180deg, #ffd98a, #e9a93a); color: #2a1406; }
 
-/* notes: the frame-rate suggestion, a blocked key */
+/* a note: a blocked key */
 .st .st-note {
   display: flex;
   align-items: center;
@@ -141,7 +141,6 @@
   font-size: 13px;
   font-weight: 700;
 }
-.st .st-note button { flex: none; min-height: 38px; padding: 6px 12px; }
 
 /* ------------------------------------------------------------------ keyboard remap */
 .st .st-binds { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }

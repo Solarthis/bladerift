@@ -47,7 +47,8 @@ html, body {
 #ui > * { pointer-events: auto; }
 #ui > .hud, #ui > .touch { pointer-events: none; }
 body[data-screen='game'] #ui > .screen { display: none; }
-body:not([data-screen='game']) #game { filter: brightness(0.32) blur(2px); }
+/* (the match's loop sleeps behind the menus: App.rest) */
+body:not([data-screen='game']) #game { visibility: hidden; }
 
 /* ------------------------------------------------------------------ buttons, fields */
 button {
@@ -175,7 +176,7 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .title-rift {
   position: absolute; left: 50%; top: 4%; width: min(46vw, 560px); height: 60%; transform: translateX(-50%);
   background: radial-gradient(ellipse 18% 50% at 50% 50%, rgba(255, 214, 140, 0.32), rgba(176, 108, 255, 0.18) 45%, transparent 72%);
-  filter: blur(6px); animation: rift-pulse 4.2s ease-in-out infinite; mix-blend-mode: screen;
+  animation: rift-pulse 4.2s ease-in-out infinite;
 }
 @keyframes rift-pulse { 0%, 100% { opacity: 0.65; transform: translateX(-50%) scaleY(0.96); } 50% { opacity: 1; transform: translateX(-50%) scaleY(1.04); } }
 .ember {
@@ -203,7 +204,7 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   10% { opacity: 0.9; }
   100% { transform: translate(40px, -105vh) scale(0.4); opacity: 0; }
 }
-.title-hero { position: absolute; bottom: 0; z-index: 1; width: 34vw; height: 82%; pointer-events: none; filter: drop-shadow(0 0 18px rgba(0, 0, 0, 0.6)); }
+.title-hero { position: absolute; bottom: 0; z-index: 1; width: 34vw; height: 82%; pointer-events: none; }
 .title-hero.left { left: 0; }
 .title-hero.right { right: 0; }
 /* a swing that reaches past the canvas fades out toward the menu instead of stopping at a hard edge */
@@ -213,12 +214,12 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .screen-title .menu button.big {
   min-width: 290px; background: linear-gradient(180deg, rgba(42, 30, 58, 0.88), rgba(22, 15, 32, 0.92));
   border: 1px solid rgba(233, 182, 74, 0.55); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 236, 190, 0.12);
-  backdrop-filter: blur(4px); transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s;
 }
 .screen-title .menu button.big:hover, .screen-title .menu button.big:focus-visible {
   transform: translateY(-2px) scale(1.02); border-color: #ffd98a; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55), 0 0 18px rgba(233, 182, 74, 0.35);
 }
-.screen-title .menu .row button { background: rgba(20, 14, 30, 0.82); backdrop-filter: blur(4px); }
+.screen-title .menu .row button { background: rgba(20, 14, 30, 0.82); }
 .screen-title .tag { color: #e9dcc6; text-shadow: 0 2px 8px #000; }
 .screen-title .logo { filter: drop-shadow(0 6px 0 #2a1430) drop-shadow(0 0 34px rgba(233, 182, 74, 0.5)) drop-shadow(0 0 60px rgba(150, 90, 255, 0.35)); }
 @media (prefers-reduced-motion: reduce) { .title-art, .title-rift, .ember { animation: none; } }
@@ -1062,7 +1063,7 @@ body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline
 .rift-row { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
 .hp-side.right .rift-row { flex-direction: row-reverse; }
 .rift { position: relative; flex: 0 0 52%; height: 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(255, 230, 190, 0.25); overflow: hidden; }
-.rift-fill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #7a4ac8, #c09cff); transition: width 0.15s; }
+.rift-fill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #7a4ac8, #c09cff); }
 .hp-side.right .rift-fill { left: auto; right: 0; }
 .rift.ready { border-color: #ffd98a; box-shadow: 0 0 10px rgba(255, 217, 138, 0.8); }
 .rift.ready .rift-fill { background: linear-gradient(90deg, #e9b64a, #fff0a8); }

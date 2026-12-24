@@ -36,15 +36,10 @@ export interface Prefs {
   sfxVol: number;
   /** Announcer and voice channel 0..1 (times master): round calls, KO, win lines. */
   voiceVol: number;
-  /** Graphics quality (default high). 'low' caps the render scale at the governor's middle step and trims effects. */
+  /** Graphics quality (default high). 'low' trims effects. */
   quality: Quality;
   /** The Christmas theme, in its season (season/season.ts). */
   festive: boolean;
-  /**
-   * Set by reportRenderScale() when the frame governor dropped the render scale on this phone. Settings then offers
-   * 'low'. It never changes `quality` by itself.
-   */
-  qualityHint: boolean;
   /** Touch controls size multiplier 0.8..1.3. */
   touchScale: number;
   /** Touch controls opacity 0.3..1. */
@@ -61,8 +56,6 @@ export interface Prefs {
 /** Schema version written with the blob (see the header comment). */
 const VERSION = 2;
 const KEY = 'bladerift.prefs';
-/** Render scale at or below which a phone counts as struggling (the governor's middle step). */
-const LOW_SCALE = 1.5;
 const MAX_CODES = 3;
 const CODE = /^[A-Za-z0-9]{1,24}$/;
 
@@ -79,7 +72,6 @@ const DEFAULTS: Prefs = {
   voiceVol: 0.9,
   quality: 'high',
   festive: true,
-  qualityHint: false,
   touchScale: 1,
   touchOpacity: 0.85,
   leftHanded: false,
@@ -130,7 +122,6 @@ function normalize(src: unknown): Prefs {
     voiceVol: num(p.voiceVol, 0, 1, DEFAULTS.voiceVol),
     quality: p.quality === 'low' ? 'low' : 'high',
     festive: bool(p.festive, DEFAULTS.festive),
-    qualityHint: bool(p.qualityHint, DEFAULTS.qualityHint),
     touchScale: num(p.touchScale, 0.8, 1.3, DEFAULTS.touchScale),
     touchOpacity: num(p.touchOpacity, 0.3, 1, DEFAULTS.touchOpacity),
     leftHanded: bool(p.leftHanded, DEFAULTS.leftHanded),
@@ -200,15 +191,6 @@ export function withKeyOverrides(base: Record<KeyAction, string[]>): Record<KeyA
   // (as Controls does: a default key another action was remapped to is dropped from the action that kept its defaults)
   for (const a of KEY_ACTIONS) if (!o[a]) out[a] = out[a].filter((c) => !taken.has(c));
   return out;
-}
-
-/**
- * Frame governor hook (game/pacing.ts): call with the render scale after each step down. At or below the middle step
- * this phone could not hold frame rate at full size, so Settings suggests Low.
- */
-export function reportRenderScale(scale: number) {
-  const p = prefs();
-  if (scale <= LOW_SCALE && !p.qualityHint && p.quality !== 'low') setPref('qualityHint', true);
 }
 
 /** Fullscreen is possible here (Android Chrome / desktop; iPhone Safari has no element fullscreen). */
