@@ -16,6 +16,7 @@ import { music } from '../audio/Music';
 import { announcer } from '../audio/Announcer';
 import { buzz, prefs } from '../ui/prefs';
 import { buildArena, type ArenaView } from '../render/arena';
+import { queueArena } from '../render/arenaArt';
 import { StageLights, type LitBody } from '../render/lighting';
 import { colorOf, accentOf } from '../ui/colors';
 import { koCinematic, playSuperCinematic, superConnect } from './cinematic';
@@ -297,8 +298,8 @@ const ART_FLASH: Record<number, number> = {
   [ArtId.NightHunt]: 0xb080ff,
 };
 
-/** Relic weapons of Vault of Ages: the BootScene's art, plus the ones this scene loads. */
-const WEAPON_SPRITES = ['w-sword', 'w-scythe', 'w-lance', 'w-hammer', 'w-dagger'];
+/** Bombs and traps. */
+const ITEM_SPRITES = ['s-bomb', 's-trap', 's-trap-shut'];
 /** Gilgamesh's treasures (the Gate, Gate Shot, Vault of Ages): painted gold and silver, horizontal, point to the right. */
 const RELIC_SPRITES = ['r-gold-sword', 'r-silver-sword', 'r-gold-spear', 'r-silver-axe', 'r-gold-halberd', 'r-silver-greatsword', 'r-gold-shortsword', 'r-silver-glaive'];
 
@@ -580,6 +581,8 @@ export class GameScene extends Phaser.Scene {
   private roundHurt = new Map<number, number>();
   /** The phase last seen, so each round is announced once, as its intro begins. */
   private lastPhase: string | null = null;
+  /** This match's stage is loaded and built (App clears it when it asks for a new match). */
+  ready = false;
 
   constructor() {
     super('game');
@@ -624,8 +627,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   preload() {
-    // the relic weapons of Vault of Ages (BootScene loads the rest)
-    for (const k of [...WEAPON_SPRITES, ...RELIC_SPRITES]) if (!this.textures.exists(k)) this.load.image(k, `assets/art/${k}.png`);
+    // this match's arena, the thrown items and the relics of Vault of Ages
+    queueArena(this, (this.game0?.arena ?? ARENAS[0]).theme);
+    for (const k of [...ITEM_SPRITES, ...RELIC_SPRITES]) if (!this.textures.exists(k)) this.load.image(k, `assets/art/${k}.png`);
   }
 
   private get game0(): NetGame | null {
@@ -662,6 +666,7 @@ export class GameScene extends Phaser.Scene {
     this.addG = this.add.graphics().setDepth(27).setBlendMode(Phaser.BlendModes.ADD);
     this.shadowG = this.add.graphics().setDepth(7.5);
     this.events.once('shutdown', () => this.teardown());
+    this.ready = true;
     if (import.meta.env.DEV) (globalThis as unknown as { __gameScene: GameScene }).__gameScene = this; // (dev tooling: frame capture)
   }
 

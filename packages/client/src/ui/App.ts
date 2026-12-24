@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import QRCode from 'qrcode';
 import {
-  ARENAS, BotBrain, BotDifficulty, classOf, DEFAULT_LOADOUT, FIGHTER, GameEvent, hasCrescent, heroClass, heroOf, Loadout, LobbyStateMsg, MatchEndMsg,
+  ARENAS, BotBrain, BotDifficulty, classOf, DEFAULT_LOADOUT, FIGHTER, GameEvent, getArena, hasCrescent, heroClass, heroOf, Loadout, LobbyStateMsg, MatchEndMsg,
   HeroDef, isRanged, RIFT, Room, sanitizeLoadout, SKILLS, slotFor, weaponLookOf, WEAPONS,
 } from '@bladerift/shared';
 import { BootScene } from '../game/BootScene';
@@ -24,7 +24,8 @@ import { colorOf, css } from './colors';
 import { checkForUpdate, CURRENT_RELEASE, updateReady } from '../update';
 import { crestIcon, heroArtIcon, heroStanceIcon, heroWeaponIcon, skillIcon } from './icons';
 import { startTitleShowcase } from './titleShowcase';
-import { prefetchHeroSprites } from '../render/spriteFighter';
+import { heroDrawable, prefetchHeroSprites } from '../render/spriteFighter';
+import { prefetchArena } from '../render/arenaArt';
 import { warmAllAtlases } from '../render/atlasStore';
 import { measureViewport, setViewport, viewH, viewW } from './viewport';
 import { mountHeroSelect } from './heroSelect';
@@ -116,6 +117,10 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 /** Held intro (App.holdLocal): ticks left on it (the READY call), and the match tick after which it is never held. */
 const INTRO_HOLD_LEFT = 40;
 const INTRO_HOLD_MAX = 1200;
+/** Waiting for the stage and the fighters after the VS card: when to look again, say so, and give up (ms). */
+const GATE_POLL = 100;
+const GATE_NOTE = 300;
+const GATE_MAX = 15_000;
 
 export class App {
   private ui = document.getElementById('ui')!;
@@ -166,7 +171,7 @@ export class App {
   private endTimer = 0;
   /** Counts the connection attempts, so one the player cancelled stops at its next answer (see joinOnline). */
   private attempt = 0;
-  /** The local match whose fight is on screen (loaded, VS card gone): its intro may run out (see holdLocal). */
+  /** The local match whose fight is on screen (loaded, VS card gone): its intro may run out (see openFight, holdLocal). */
   private seenWorld: Room['world'] = null;
   /** Takes the Christmas theme off the screen shown (season/season.ts). */
   private undress = () => {};
@@ -435,8 +440,9 @@ export class App {
     if (!s || !l) return `<div class="center-msg"><div class="spinner"></div>Waiting for the host…</div>`;
     // (two players on one device: either local session may hold host)
     const host = this.sessions.some((x) => x.isHost);
-    // the seated heroes' sprite atlases download while the lobby is open, so the duel starts with them
+    // the seated heroes' sprite atlases and the arena download while the lobby is open, so the duel starts with them
     for (const r of s.roster.values()) if (r.seat >= 0) prefetchHeroSprites(r.load.hero, this.game?.textures);
+    prefetchArena(getArena(l.settings.arenaId).theme);
     const seatCard = (seat: number) => {
       const r = [...s.roster.values()].find((x) => x.seat === seat);
       const isMe = this.sessions.some((x) => x.selfId === r?.id);
@@ -936,7 +942,10 @@ export class App {
 
   private startGameView() {
     if (!this.game) return;
+    const lead = this.sessions[0];
     const go = () => {
+      // (cancelled while the game was still starting)
+      if (this.sessions[0] !== lead) return;
       // both fighters' atlases onto the GPU now: they finish while the VS card is up
       const g0 = this.sessions[0]?.game;
       if (g0) for (const f of g0.fighters(performance.now())) prefetchHeroSprites(f.hero, this.game!.textures);
@@ -970,8 +979,9 @@ export class App {
       this.inputs = inputs;
       const hud = (this.hud = new Hud(this.ui));
       this.hud.onMenu = () => this.confirmLeave();
-      this.game!.scene.start('game', { players: inputs, primary: this.sessions[0] });
       const scene = this.game!.scene.getScene('game') as GameScene;
+      scene.ready = false;
+      this.game!.scene.start('game', { players: inputs, primary: this.sessions[0] });
       scene.onEvent = (e) => {
         this.hud?.onEvent(e, this.sessions[0].roster, this.sessions[0].game!);
         this.onFightEvent(e);
@@ -1007,10 +1017,47 @@ export class App {
       requestAnimationFrame(loop);
       // the VS card (training has no match start to announce)
       if (!this.trainingOn) this.vsSplash();
-      else this.seenWorld = this.room?.world ?? null;
+      else this.openFight();
     };
-    if (this.booted) go();
-    else this.game.events.once('booted', go);
+    if (this.booted) return go();
+    this.game.events.once('booted', go);
+    this.onlineMsg = 'Loading…';
+    this.show('connecting');
+    this.onlineMsg = '';
+  }
+
+  /**
+   * The match has the screen: the intro may run out into the fight once the stage is built and both fighters can be drawn,
+   * and a slow download is said on screen. An online match cannot be held, so there it is only said.
+   */
+  private openFight() {
+    const lead = this.sessions[0];
+    const world = this.room?.world ?? null;
+    const scene = this.game!.scene.getScene('game') as GameScene;
+    const t0 = performance.now();
+    let note: HTMLElement | null = null;
+    const look = () => {
+      const g = lead?.game;
+      if (this.screen !== 'game' || this.sessions[0] !== lead || !g) return;
+      const waited = performance.now() - t0;
+      const heroes = g.fighters(performance.now()).map((f) => f.hero);
+      const textures = this.game!.textures;
+      for (const h of heroes) if (!heroDrawable(h)) prefetchHeroSprites(h, textures);
+      if ((scene.ready && heroes.length > 1 && heroes.every(heroDrawable)) || waited > GATE_MAX) {
+        note?.remove();
+        this.seenWorld = world;
+        return;
+      }
+      if (!note && waited >= GATE_NOTE) {
+        note = document.createElement('div');
+        note.className = 'fight-wait';
+        note.setAttribute('role', 'status');
+        note.innerHTML = '<span class="spinner"></span>Loading fighters';
+        this.ui.appendChild(note);
+      }
+      window.setTimeout(look, GATE_POLL);
+    };
+    look();
   }
 
   /** Per-event hooks of the running match: the HUD's K.O. slow-mo and result words, the training readout, the counters. */
@@ -1178,7 +1225,14 @@ export class App {
   private showLadder() {
     const run = this.run;
     if (!(run instanceof ArcadeRun)) return;
+    this.fetchAhead(run.current());
     this.showModes((root) => renderLadder(root, run, (stage) => this.fightArcade(stage), () => this.quitRun()));
+  }
+
+  /** The next fight of a run downloads while its screen is up: both fighters and the arena. */
+  private fetchAhead(next: { heroId: number; arenaId: string }) {
+    for (const h of [this.profiles[0].load.hero, next.heroId]) prefetchHeroSprites(h, this.game?.textures);
+    prefetchArena(getArena(next.arenaId).theme);
   }
 
   private fightArcade(stage: ArcadeStage) {
@@ -1200,6 +1254,7 @@ export class App {
   private showSurvival() {
     const run = this.run;
     if (!(run instanceof SurvivalRun)) return;
+    this.fetchAhead(run.current());
     this.showModes((root) => renderSurvival(root, run, (f) => this.fightSurvival(f), () => this.quitRun()));
   }
 
@@ -1295,7 +1350,7 @@ export class App {
     // both fighters appear with the first world snapshot: wait a little for them
     if (!mine || !theirs) {
       if (tries < 40) window.setTimeout(() => this.vsSplash(tries + 1), 50);
-      else this.seenWorld = this.room?.world ?? null;
+      else this.openFight();
       return;
     }
     const seat = s.roster.get(s.selfId)?.seat ?? -1;
@@ -1303,15 +1358,12 @@ export class App {
     const foe = [...s.roster.values()].find((r) => r.seat >= 0 && r.seat !== seat);
     const arena = ARENAS.find((a) => a.id === s.lobby?.settings.arenaId)?.name ?? 'Arena';
     const modeLabel = this.runKind ? this.label : this.mode === 'practice' ? 'Practice' : this.mode === 'local' ? 'Two players' : undefined;
-    const world = this.room?.world ?? null;
     void showVsSplash(this.ui, {
       p1: { heroId: mine.hero, playerName: me?.name ?? this.profiles[0].name, color: css(colorOf(me?.color ?? this.profiles[0].color)) },
       p2: { heroId: theirs.hero, playerName: foe?.name ?? (this.mode === 'practice' ? 'Bot' : 'Opponent'), color: css(colorOf(foe?.color ?? 1)) },
       arenaName: arena,
       modeLabel,
-    }).then(() => {
-      this.seenWorld = world;
-    });
+    }).then(() => this.sessions[0] === s && this.openFight());
   }
 
   private endGameView() {

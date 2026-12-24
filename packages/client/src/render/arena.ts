@@ -17,6 +17,7 @@ import { build as buildBridgeFx } from './stageFx/bridge';
 import { build as buildEmbersFx } from './stageFx/embers';
 import { build as buildCryptFx } from './stageFx/crypt';
 import { build as buildGroveFx } from './stageFx/grove';
+import { arenaTexture } from './arenaArt';
 import { prefs } from '../ui/prefs';
 
 /** Each theme's animated stage elements (render/stageFx), built after the wall, floor and lights. */
@@ -87,7 +88,8 @@ export interface ArenaView {
 }
 
 export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
-  const theme = a.theme;
+  // (an arena whose own wall did not download is dressed as the hall, lamps and all)
+  const theme = scene.textures.exists(`wall-${a.theme}`) ? a.theme : 'hall';
   const look = LOOK[theme] ?? LOOK.hall;
   // Settings > Graphics, read once: 'low' drops the air glows (shafts, haze) and the dust motes; the light map stays
   const low = prefs().quality === 'low';
@@ -97,7 +99,7 @@ export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
   const wallBase = a.floor - BACK;
 
   // ---- the back wall: the painting, mirrored copies either side (the joins meet seamlessly), at the floor's far parallax
-  const wallKey = scene.textures.exists(`wall-${theme}`) ? `wall-${theme}` : `bg-${theme}`;
+  const wallKey = arenaTexture(scene.textures, 'wall', theme);
   const src = scene.textures.get(wallKey).getSourceImage() as HTMLImageElement;
   // small and far back, so the whole wall shows above the fighters (windows, banners, lamps) like a room, not a backdrop
   const ws = WALL_H / src.height;
@@ -139,7 +141,7 @@ export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
   vault.fillRect(vx0, fadeTop - 1, vx1 - vx0, fade + 1);
 
   // ---- the floor: strips from the foot of the wall to below the view, each at its own depth
-  const fKey = scene.textures.exists(`floor-${theme}`) ? `floor-${theme}` : `p-${theme}`;
+  const fKey = arenaTexture(scene.textures, 'floor', theme);
   const ftex = scene.textures.get(fKey);
   ftex.setFilter(Phaser.Textures.FilterMode.LINEAR);
   const Kv = D / (SQUASH * TEXEL);
@@ -211,7 +213,7 @@ export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
   // the arena's side walls: tall masonry beyond the edges, standing on the floor, the inner face lit
   for (const left of [true, false]) stone(left ? -400 : W, a.floor - 1400, 400, 1400, !left, left, -1);
   // platforms: the theme's ledge strip
-  const pKey = scene.textures.exists(`p-${theme}`) ? `p-${theme}` : 'p-embers';
+  const pKey = arenaTexture(scene.textures, 'p', theme);
   const k = 0.5;
   for (const p of a.platforms) scene.add.tileSprite(p.x + p.w / 2, p.y - 2, p.w / k, (scene.textures.get(pKey).getSourceImage() as HTMLImageElement).height, pKey).setOrigin(0.5, 0).setScale(k).setDepth(-2);
   // solid blocks: carved stone pillars with a capstone strip

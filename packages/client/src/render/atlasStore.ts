@@ -76,6 +76,9 @@ export const hasAtlas = (hero: number) => !!revs[SPRITE_IDS[hero] ?? ''];
 /** Already downloaded and decoded (sync). */
 export const atlasReady = (hero: number) => done.get(hero) ?? null;
 
+/** The last download failed (the next ask tries again). */
+export const atlasFailed = (hero: number) => failedAt.has(hero);
+
 /** Still downloading. */
 export const atlasLoading = (hero: number) => busy.has(hero);
 

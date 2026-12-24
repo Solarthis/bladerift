@@ -354,6 +354,27 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* over the match, when the stage or a fighter is still downloading after the VS card */
+#ui > .fight-wait {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 30;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px 10px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.fight-wait .spinner { width: 20px; height: 20px; border-width: 3px; box-shadow: none; }
 
 /* ------------------------------------------------------------------ lobby */
 /* One screen, no scrolling: the face-off (two fighter cards and VS) on the left, the match settings in a column on the

@@ -8,7 +8,7 @@ import { Act } from '@bladerift/shared';
 import type { ViewFighter } from '../net/NetGame';
 import { BODY_CENTRE, hurtLevel, spritePoseFor, STAND_WORLD, type SpriteAtlasMeta, type SpriteCtx, type SpritePose } from './spriteAnim';
 import { heroEnergy } from './fxmap';
-import { atlasLoading, hasAtlas, heroAtlas } from './atlasStore';
+import { atlasFailed, atlasLoading, hasAtlas, heroAtlas } from './atlasStore';
 
 /** How long the motion smear of a swing lingers (seconds). */
 const SMEAR_LIFE = 0.11;
@@ -62,6 +62,9 @@ export const spritesPending = (hero: number) => pending.has(hero) || atlasLoadin
 
 /** The hero has an atlas at all (the rig is only for heroes without one, or one whose download failed). */
 export const heroHasSprites = hasAtlas;
+
+/** There is nothing to wait for before showing the hero: its atlas is in, or it has none, or the download failed. */
+export const heroDrawable = (hero: number) => metas.has(hero) || !hasAtlas(hero) || atlasFailed(hero);
 
 /** Already loaded (sync), for the render loop. */
 export const heroSpritesReady = (hero: number) => metas.get(hero) ?? null;
