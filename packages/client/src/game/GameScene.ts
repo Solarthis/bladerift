@@ -14,7 +14,7 @@ import { DODGE_SOUNDS, sfx, SKILL_SOUNDS } from '../audio/Sfx';
 import { samples } from '../audio/Samples';
 import { music } from '../audio/Music';
 import { announcer } from '../audio/Announcer';
-import { prefs } from '../ui/prefs';
+import { buzz, prefs } from '../ui/prefs';
 import { buildArena, type ArenaView } from '../render/arena';
 import { StageLights, type LitBody } from '../render/lighting';
 import { colorOf, accentOf } from '../ui/colors';
@@ -615,6 +615,12 @@ export class GameScene extends Phaser.Scene {
     this.koSpot = null;
     this.roundHurt.clear();
     this.lastPhase = null;
+    this.introAt = null;
+  }
+
+  /** The match goes on after a hold: no ticks are owed for the time it waited. */
+  resync() {
+    this.acc = 0;
   }
 
   preload() {
@@ -2003,7 +2009,7 @@ export class GameScene extends Phaser.Scene {
           const wShake = wdef ? Math.max(...wdef.combo.map((m) => m.shake ?? 0)) : 0;
           this.shake(Phaser.Math.Clamp(0.2 + e.amt / 300 + wShake * 0.3, 0.25, 0.85), e.crit ? 0.2 : 0);
           sfx.play(heavy ? 'impact' : 'hit', { x: e.x, y: e.y, pitch: e.crit ? 1.2 : 1 });
-          if (isLocal(e.v)) navigator.vibrate?.(e.amt > 120 ? 40 : 18);
+          if (isLocal(e.v)) buzz(e.amt > 120 ? 40 : 18);
         }
         const fv = this.views.get(e.v);
         if (fv && !burn) {

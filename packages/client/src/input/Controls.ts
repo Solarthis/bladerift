@@ -8,7 +8,7 @@
  * progress picks it up.
  */
 import { Btn } from '@bladerift/shared';
-import { prefs } from '../ui/prefs';
+import { buzz, prefs } from '../ui/prefs';
 
 export interface Intent {
   moveX: number;
@@ -563,7 +563,7 @@ export class TouchSource implements InputSource {
         // .down is full opaque; the inline opacity would hide it, so it is set back on release
         el.style.opacity = '1';
         this.ripple(el, e);
-        navigator.vibrate?.(8);
+        buzz(8);
         e.preventDefault();
       });
       const up = (e: PointerEvent) => this.release(e.pointerId);

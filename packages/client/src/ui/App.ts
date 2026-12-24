@@ -160,8 +160,12 @@ export class App {
   private stat: MatchStat = { startedAt: 0, bestCombo: 0, liveCombo: 0, perfects: 0, totalDamage: 0, tookDamage: false };
   /** The K.O. has faded the HUD and the touch controls; the next round's intro brings them back. */
   private koHidden = false;
-  /** A local match holds still (its room skips ticks) while the leave card or the move list is open. */
+  /** A local match holds still (its room skips ticks, its frame loop sleeps) while a card is over it (see setHold). */
   private localHold = false;
+  /** The pause between a match's end and its results screen. */
+  private endTimer = 0;
+  /** Counts the connection attempts, so one the player cancelled stops at its next answer (see joinOnline). */
+  private attempt = 0;
   /** The local match whose fight is on screen (loaded, VS card gone): its intro may run out (see holdLocal). */
   private seenWorld: Room['world'] = null;
   /** Takes the Christmas theme off the screen shown (season/season.ts). */
@@ -169,8 +173,10 @@ export class App {
 
   start() {
     this.fit();
-    addEventListener('resize', () => this.fit());
-    window.visualViewport?.addEventListener('resize', () => this.fit());
+    addEventListener('resize', () => this.fit(true));
+    window.visualViewport?.addEventListener('resize', () => this.fit(true));
+    // the page is put away (a call, another tab): a local match waits for the player; back again, its held picture is redrawn
+    document.addEventListener('visibilitychange', () => (document.hidden ? this.pauseIfLocal() : this.redrawHeld()));
     setInterval(() => this.fit(), 1000);
     // a newer release finished downloading: the Update buttons say so
     window.addEventListener('bladerift:update-ready', () => {
@@ -197,8 +203,7 @@ export class App {
       const n = on ? connectedPads().length : 0;
       this.toast(on ? `Controller connected${n > 1 ? ` (player ${n})` : ''}` : 'Controller disconnected');
       // a local match holds still when a controller drops out, so nobody is left defenceless
-      const overlay = this.ui.querySelector('.modal, .ml-overlay');
-      if (!on && this.screen === 'game' && this.hud && this.mode !== 'online' && !overlay) this.confirmLeave();
+      if (!on) this.pauseIfLocal();
     });
     startPadNav();
     sfx.volume = prefs().volume;
@@ -252,10 +257,14 @@ export class App {
     this.show('connecting');
   }
 
-  private fit() {
+  private fit(resized = false) {
     const v = measureViewport();
+    if (v.w !== viewW() || v.h !== viewH()) resized = true;
     setViewport(v.w, v.h, v.top);
-    document.body.classList.toggle('portrait', v.h > v.w && isTouchDevice());
+    const upright = v.h > v.w && isTouchDevice();
+    // (upright, the "turn your device" cover hides the fight)
+    if (document.body.classList.toggle('portrait', upright)) this.pauseIfLocal();
+    if (resized) this.redrawHeld();
   }
 
   private bootPhaser() {
@@ -572,11 +581,13 @@ export class App {
         p.load = sanitizeLoadout({ ...p.load, hero: id });
         sfx.play('uiClick');
         saveProfile(this.editing, p);
+        this.sendProfile(this.editing);
       },
       onColor: (i) => {
         p.color = i;
         sfx.play('uiClick');
         saveProfile(this.editing, p);
+        this.sendProfile(this.editing);
       },
       onName: (name) => {
         p.name = name;
@@ -618,14 +629,21 @@ export class App {
     if (qr && this.code) void QRCode.toDataURL(inviteLink(this.code), { margin: 1, width: 160, color: { dark: '#0d0a14', light: '#f4ead8' } }).then((u) => (qr.src = u));
   }
 
+  /** Tells the lobby this player is in (if any) the hero, name and colours now chosen: a host may start at any moment. */
+  private sendProfile(i: number) {
+    const s = this.sessions[i];
+    if (!s?.lobby) return;
+    const { name, color, look, load } = this.profiles[i];
+    s.lobbyCmd({ op: 'loadout', load });
+    s.lobbyCmd({ op: 'rename', name, color, look });
+  }
+
   private act(a: string, el: HTMLElement) {
     switch (a) {
       case 'back':
         if (this.screen === 'fighter') {
           // a loadout change goes to the lobby
-          const s = this.sessions[this.editing];
-          if (s?.lobby) s.lobbyCmd({ op: 'loadout', load: this.profiles[this.editing].load });
-          if (s?.lobby) s.lobbyCmd({ op: 'rename', name: this.profiles[this.editing].name, color: this.profiles[this.editing].color, look: this.profiles[this.editing].look });
+          this.sendProfile(this.editing);
           this.show(this.editBack);
         } else this.show('title');
         break;
@@ -694,7 +712,9 @@ export class App {
         this.hostSession()?.lobbyCmd({ op: 'start' });
         break;
       case 'rematch':
+        // (the room goes back to its lobby 15 s after the match and then only takes a start; it ignores the other one)
         this.hostSession()?.lobbyCmd({ op: 'rematch' });
+        this.hostSession()?.lobbyCmd({ op: 'start' });
         break;
       case 'toLobby':
         this.hostSession()?.lobbyCmd({ op: 'toLobby' });
@@ -735,19 +755,23 @@ export class App {
   }
 
   private async createOnline() {
+    const n = ++this.attempt;
     this.onlineMsg = 'Creating a match…';
     this.show('connecting');
     try {
       const r = await createOnlineRoom();
+      if (n !== this.attempt) return;
       rememberHostedMatch(r.code, r.hostKey);
       this.connectOnline(r.code, r.hostKey);
     } catch (e) {
+      if (n !== this.attempt) return;
       this.onlineMsg = (e as Error).message;
       this.show('online');
     }
   }
 
   private async joinOnline(code: string) {
+    const n = ++this.attempt;
     this.onlineMsg = 'Finding the match…';
     this.show('connecting');
     const mine = hostedMatch();
@@ -756,14 +780,17 @@ export class App {
       this.onlineMsg = 'Linking straight to your friend…';
       this.show('connecting');
       const link = await dialHost(code);
+      if (n !== this.attempt) return link?.pc.close();
       if (link) return this.connectDirectGuest(code, link);
     }
     this.onlineMsg = 'Joining through the online server…';
     this.show('connecting');
     try {
       await checkOnlineRoom(code);
+      if (n !== this.attempt) return;
       this.connectOnline(code, mine?.code === code ? mine.hostKey : undefined);
     } catch (e) {
+      if (n !== this.attempt) return;
       this.onlineMsg = (e as { status?: number }).status === 404 ? `No match with the code ${code}.` : (e as Error).message;
       this.show('online');
     }
@@ -788,7 +815,9 @@ export class App {
         const token = s.resumeToken;
         this.onlineMsg = 'Link lost: reconnecting to your friend…';
         this.show('connecting');
+        const n = this.attempt;
         void dialHost(code).then((l) => {
+          if (n !== this.attempt) return l?.pc.close();
           if (l) return this.connectDirectGuest(code, l, token, tries + 1);
           this.onlineMsg = 'The direct link to the host was lost.';
           this.leave(true);
@@ -882,8 +911,9 @@ export class App {
     s.on('end', (m: MatchEndMsg) => {
       this.lastEnd = m;
       this.onMatchOver(m, s);
-      setTimeout(() => {
-        if (this.screen === 'game') {
+      clearTimeout(this.endTimer);
+      this.endTimer = window.setTimeout(() => {
+        if (this.screen === 'game' && this.sessions[0] === s) {
           this.endGameView();
           // a run's fight goes to the run's own screens; any other match to the results
           if (this.runKind) this.afterRunFight();
@@ -911,6 +941,7 @@ export class App {
       const g0 = this.sessions[0]?.game;
       if (g0) for (const f of g0.fighters(performance.now())) prefetchHeroSprites(f.hero, this.game!.textures);
       this.show('game');
+      clearTimeout(this.endTimer);
       this.stat = { startedAt: performance.now(), bestCombo: 0, liveCombo: 0, perfects: 0, totalDamage: 0, tookDamage: false };
       this.koHidden = false;
       if (this.trainingOn) this.mountTrainingUi();
@@ -937,7 +968,7 @@ export class App {
         }
       }
       this.inputs = inputs;
-      this.hud = new Hud(this.ui);
+      const hud = (this.hud = new Hud(this.ui));
       this.hud.onMenu = () => this.confirmLeave();
       this.game!.scene.start('game', { players: inputs, primary: this.sessions[0] });
       const scene = this.game!.scene.getScene('game') as GameScene;
@@ -947,9 +978,10 @@ export class App {
       };
       let last = performance.now();
       const loop = () => {
-        if (this.screen !== 'game' || !this.hud) return;
+        // (a training reset builds the next HUD in the same frame: this loop ends with its own)
+        if (this.hud !== hud) return;
         const now = performance.now();
-        const g = this.sessions[0]?.game;
+        const g = this.localHold ? null : this.sessions[0]?.game;
         if (g) {
           this.hud.update(g, this.sessions[0].roster, this.sessions[0].rtt, (now - last) / 1000);
           // the next round's intro brings the HUD and the touch controls back (the K.O. banners run first)
@@ -1283,6 +1315,7 @@ export class App {
   }
 
   private endGameView() {
+    this.setHold(false);
     this.game?.scene.stop('game');
     this.hud?.destroy();
     this.hud = null;
@@ -1314,17 +1347,59 @@ export class App {
     };
   }
 
+  /**
+   * Holds the local match still, or lets it go on: the room skips its ticks and the frame loop sleeps, so nothing moves,
+   * no press queues up and a paused phone stays cool. Only this device's own match can wait: online ones run on.
+   */
+  private setHold(on: boolean) {
+    if (on === this.localHold || (on && !this.isLocalMatch())) return;
+    this.localHold = on;
+    const loop = this.game?.loop;
+    if (on) loop?.sleep();
+    else {
+      // (whatever was pressed over the card is dropped)
+      for (const p of this.inputs) p.input.read();
+      (this.game?.scene.getScene('game') as GameScene | null)?.resync();
+      loop?.resetDelta();
+      loop?.wake();
+    }
+  }
+
+  /** The match runs in this page for this device alone (practice, runs, training, two players). */
+  private isLocalMatch() {
+    return !!this.room && !this.direct && this.mode !== 'online';
+  }
+
+  /** The window changed under a held match: draw one frame at the new size. */
+  private redrawHeld() {
+    const g = this.game;
+    if (!g || !this.localHold) return;
+    // (after Phaser's own resize listener, which clears the canvas)
+    requestAnimationFrame(() => {
+      if (!this.localHold) return;
+      g.scale.dirty = true;
+      // (wake() steps once before it returns)
+      g.events.once('postrender', () => this.localHold && g.loop.sleep());
+      g.loop.resetDelta();
+      g.loop.wake();
+    });
+  }
+
+  /** Opens the pause card over a local match the player can no longer see or control. */
+  private pauseIfLocal() {
+    if (this.screen !== 'game' || !this.hud || !this.isLocalMatch() || this.ui.querySelector('.modal, .ml-overlay')) return;
+    this.confirmLeave();
+  }
+
   /** The move list opened from a match (the leave card or the training menu): the local match holds still until it closes. */
   private openMoveList() {
-    this.localHold = true;
-    showMoveList(this.ui, this.profiles[0].load.hero, () => {
-      this.localHold = false;
-    });
+    this.setHold(true);
+    showMoveList(this.ui, this.profiles[0].load.hero, () => this.setHold(false));
   }
 
   private confirmLeave() {
     // the local match holds still while the card is up; Keep fighting (or the move list's Close) resumes it
-    this.localHold = true;
+    this.setHold(true);
     const el = document.createElement('div');
     el.className = 'modal';
     el.innerHTML = `<div class="card"><h3>Leave the duel?</h3><div class="row"><button data-x="stay" class="primary">Keep fighting</button><button data-x="moves">Move list</button><button data-x="go">Leave</button></div></div>`;
@@ -1339,7 +1414,7 @@ export class App {
       if (x === 'go') this.leave();
       if (x) {
         el.remove();
-        this.localHold = false;
+        this.setHold(false);
       }
     });
   }
@@ -1347,11 +1422,13 @@ export class App {
   private leave(silent = false) {
     // (a silent leave starts another match at once, so a run in progress carries on; a real leave ends it)
     if (!silent) this.endRun();
+    this.attempt++;
+    clearTimeout(this.endTimer);
     if (this.screen === 'game') this.endGameView();
     this.listener?.stop();
     this.listener = null;
+    this.setHold(false);
     this.direct = false;
-    this.localHold = false;
     for (const s of this.sessions) s.close();
     this.sessions = [];
     this.room = null;
