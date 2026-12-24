@@ -4,6 +4,7 @@
  * before it fetch them ahead (prefetchArena). When a file fails to download, the arena is drawn in the hall's art.
  */
 import type Phaser from 'phaser';
+import { art } from './artUrl';
 
 const PLAIN = 'arena-plain';
 
@@ -11,7 +12,7 @@ const PLAIN = 'arena-plain';
 export function arenaFiles(theme: string): [string, string][] {
   const files = [`wall-${theme}.jpg`, `floor-${theme}.jpg`, `p-${theme}.png`];
   if (theme === 'hall') files.push('pillar-hall.png');
-  return files.map((f) => [f.slice(0, -4), `assets/art/${f}`]);
+  return files.map((f) => [f.slice(0, -4), art(f)]);
 }
 
 /** Loads what the arena still lacks (in a scene's preload); a file that will not come brings the hall's in its place. */
@@ -42,6 +43,11 @@ export function prefetchArena(theme: string) {
     img.onerror = () => fetched.delete(theme);
     img.src = url;
   }
+}
+
+/** Drops the art of every arena but this one (between matches: about 20 MB of textures each). */
+export function releaseArenas(textures: Phaser.Textures.TextureManager, keep: string) {
+  for (const key of textures.getTextureKeys()) if (/^(wall|floor|p|pillar)-/.test(key) && !key.endsWith(`-${keep}`)) textures.remove(key);
 }
 
 /** The texture to draw a part of the arena with: the theme's own, the hall's, or plain dark stone. */

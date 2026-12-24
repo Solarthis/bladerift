@@ -36,6 +36,7 @@
  */
 import Phaser from 'phaser';
 import { ARTS, ArtId, heroOf } from '@bladerift/shared';
+import { art } from '../render/artUrl';
 
 // ------------------------------------------------------------------ public types
 
@@ -157,7 +158,7 @@ export function preloadCinematic(heroId: number) {
   if (cuts.has(n)) return;
   const img = new Image();
   img.decoding = 'async';
-  img.src = `assets/art/cut-${pad2(n)}.png`;
+  img.src = art(`cut-${pad2(n)}.png`);
   cuts.set(n, img);
 }
 

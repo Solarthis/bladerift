@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import QRCode from 'qrcode';
 import {
-  ARENAS, BotBrain, BotDifficulty, classOf, DEFAULT_LOADOUT, FIGHTER, GameEvent, getArena, hasCrescent, heroClass, heroOf, Loadout, LobbyStateMsg, MatchEndMsg,
+  ARENAS, BotBrain, BotDifficulty, classOf, DEFAULT_LOADOUT, FIGHTER, GameEvent, getArena, hasCrescent, heroClass, HERO_COUNT, heroOf, Loadout, LobbyStateMsg, MatchEndMsg,
   HeroDef, isRanged, RIFT, Room, sanitizeLoadout, SKILLS, slotFor, weaponLookOf, WEAPONS,
 } from '@bladerift/shared';
 import { BootScene } from '../game/BootScene';
@@ -26,15 +26,15 @@ import { checkForUpdate, CURRENT_RELEASE, updateReady } from '../update';
 import { crestIcon, heroArtIcon, heroStanceIcon, heroWeaponIcon, skillIcon } from './icons';
 import { startTitleShowcase } from './titleShowcase';
 import { heroDrawable, prefetchHeroSprites } from '../render/spriteFighter';
-import { prefetchArena } from '../render/arenaArt';
+import { arenaFiles, prefetchArena } from '../render/arenaArt';
 import { startPrebake, stopPrebake } from '../render/prebake';
-import { warmAllAtlases } from '../render/atlasStore';
+import { atlasLoading, heroesOnDevice, warmDevice } from '../render/atlasStore';
 import { measureViewport, setViewport, viewH, viewW } from './viewport';
 import { mountHeroSelect } from './heroSelect';
 import { mountSettings } from './settingsScreen';
 import { showVsSplash } from './vsSplash';
 import { ArcadeRun, arcadeSummary, ArcadeStage, renderLadder, renderRunOver, renderSurvival, RunDifficulty, SurvivalFight, SurvivalRun, survivalSummary } from './modes';
-import { recordMatch, renderStats } from './stats';
+import { hasPlayed, recordMatch, renderStats } from './stats';
 import { DummyMode, mountTraining, Training } from './training';
 import { showMoveList } from './moveList';
 import { dress } from '../season/season';
@@ -118,11 +118,11 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 /** Held intro (App.holdLocal): ticks left on it (the READY call), and the match tick after which it is never held. */
 const INTRO_HOLD_LEFT = 40;
-const INTRO_HOLD_MAX = 1200;
+const INTRO_HOLD_MAX = 2400;
 /** Waiting for the stage and the fighters after the VS card: when to look again, say so, and give up (ms). */
 const GATE_POLL = 100;
 const GATE_NOTE = 300;
-const GATE_MAX = 15_000;
+const GATE_MAX = 30_000;
 
 export class App {
   private ui = document.getElementById('ui')!;
@@ -131,7 +131,7 @@ export class App {
   private booted = false;
   /** Runs the match near 60 steps a second whatever the screen's rate (Settings: high refresh rate runs them all). */
   private pacer = new FramePacer();
-  /** The background download of every hero atlas has been started (once per page). */
+  /** The background download of the other heroes and arenas has been started (once per page). */
   private warmed = false;
   private profiles: [Profile, Profile] = [loadProfile(0), loadProfile(1)];
   /** Which profile the fighter screen edits, and where it returns. */
@@ -179,6 +179,11 @@ export class App {
   private seenWorld: Room['world'] = null;
   /** Takes the Christmas theme off the screen shown (season/season.ts). */
   private undress = () => {};
+
+  /** Nothing the player waits for is downloading. */
+  get settled() {
+    return this.booted && !atlasLoading() && !this.ui.querySelector('.fight-wait');
+  }
 
   start() {
     this.fit();
@@ -317,15 +322,14 @@ export class App {
     // the title screen's face-off of two live heroes
     const tl = this.ui.querySelector<HTMLCanvasElement>('canvas.title-hero.left');
     const tr = this.ui.querySelector<HTMLCanvasElement>('canvas.title-hero.right');
-    if (tl && tr) startTitleShowcase(tl, tr);
+    if (tl && tr) startTitleShowcase(tl, tr, this.profiles[0].load.hero);
     // (a win is one by a player on this device: a spectator's results stay plain)
     const won = s === 'results' && this.sessions.some((x) => x.selfId === this.lastEnd?.winnerId);
     if (s === 'title' || won) this.undress = dress(this.ui.firstElementChild as HTMLElement, won ? 'win' : 'title');
-    // once the title is up and quiet, every hero's atlas downloads to the device in the background (your own hero first),
-    // so hero select and the match never wait for one
-    if (tl && tr && !this.warmed) {
-      this.warmed = true;
-      setTimeout(() => void warmAllAtlases(this.profiles.map((p) => p.load.hero)), 2500);
+    // a player who has finished a match here is one to stay: the other heroes and arenas come onto the device
+    if (tl && tr && !this.warmed && hasPlayed()) {
+      const arenas = ARENAS.flatMap((a) => arenaFiles(a.theme).map(([, url]) => url));
+      this.warmed = warmDevice(this.profiles.map((p) => p.load.hero), arenas);
     }
     this.ui.querySelectorAll<HTMLElement>('[data-keep]').forEach((el) => {
       const v = keep.get(el.dataset.keep!);
@@ -484,7 +488,7 @@ export class App {
         </div></div>`;
     };
     const watchers = [...s.roster.values()].filter((r) => r.seat < 0);
-    const arenaCards = ARENAS.map((a) => `<button class="arena ${l.settings.arenaId === a.id ? 'on' : ''}" ${host ? `data-arena="${a.id}"` : 'disabled'}><img src="assets/art/wall-${a.theme}.jpg" alt=""><span>${a.name}</span></button>`).join('');
+    const arenaCards = ARENAS.map((a) => `<button class="arena ${l.settings.arenaId === a.id ? 'on' : ''}" ${host ? `data-arena="${a.id}"` : 'disabled'}><img src="assets/art/wall-${a.theme}-s.jpg" alt=""><span>${a.name}</span></button>`).join('');
     const opt = (k: string, v: number, label: string, cur: number) => `<button class="seg ${cur === v ? 'on' : ''}" ${host ? `data-set="${k}" data-v="${v}"` : 'disabled'}>${label}</button>`;
     // the current arena's name (the chips only show a thumbnail and a short label)
     const arenaName = ARENAS.find((a) => a.id === l.settings.arenaId)?.name ?? '';
@@ -759,6 +763,7 @@ export class App {
     const a = new Session({ kind: 'local', room: this.room, owns: true }, this.profiles[0]);
     this.sessions = [a];
     if (kind === 'practice') this.room.botOn = true;
+    void this.drawFoe();
     this.wire(a);
     a.connect();
     if (kind === 'local') {
@@ -928,6 +933,7 @@ export class App {
     s.on('end', (m: MatchEndMsg) => {
       this.lastEnd = m;
       this.onMatchOver(m, s);
+      void this.drawFoe();
       clearTimeout(this.endTimer);
       this.endTimer = window.setTimeout(() => {
         if (this.screen === 'game' && this.sessions[0] === s) {
@@ -1242,6 +1248,20 @@ export class App {
     this.showModes((root) => renderLadder(root, run, (stage) => this.fightArcade(stage), () => this.quitRun()));
   }
 
+  /**
+   * Picks the practice bot's hero ahead of its duel (the card stays a mystery), so it downloads while the lobby or the
+   * results are up. Before the first finished match it is one already on the device: the title's rival, as a rule.
+   */
+  private async drawFoe() {
+    const room = this.room;
+    if (!room || this.mode !== 'practice' || this.runKind || this.trainingOn) return;
+    const near = hasPlayed() ? [] : (await heroesOnDevice()).filter((h) => h !== this.profiles[0].load.hero);
+    const from = near.length ? near : Array.from({ length: HERO_COUNT }, (_, h) => h);
+    const foe = from[Math.floor(Math.random() * from.length)];
+    room.settings.botHero = foe;
+    prefetchHeroSprites(foe, this.game?.textures);
+  }
+
   /** The next fight of a run downloads while its screen is up: both fighters and the arena. */
   private fetchAhead(next: { heroId: number; arenaId: string }) {
     for (const h of [this.profiles[0].load.hero, next.heroId]) prefetchHeroSprites(h, this.game?.textures);
@@ -1407,7 +1427,7 @@ export class App {
     room.tick = () => {
       if (this.localHold) return;
       const w = room.world;
-      // no FIGHT while the match is still loading or behind the VS card (20 s at most, should the card never come)
+      // no FIGHT while the match is still loading or behind the VS card (40 s at most, should the card never come)
       if (w && w !== this.seenWorld && w.tick < INTRO_HOLD_MAX) w.holdIntro(INTRO_HOLD_LEFT);
       step();
     };

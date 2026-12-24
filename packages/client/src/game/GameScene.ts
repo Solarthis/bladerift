@@ -8,7 +8,7 @@ import { touchLeftHanded, type InputSource } from '../input/Controls';
 import { bakeFrames, FighterCanvas, fighterLut, FxModule, FxSprite, paintLive, PIX, Pose, prewarmEffects, trimBakes } from '../render/pixel';
 import { poseFor } from '../render/poses';
 import { warmFighter } from '../render/warm';
-import { heroHasSprites, heroSpritesReady, loadHeroSprites, spritesPending, SpriteFighterView } from '../render/spriteFighter';
+import { heroHasSprites, heroSpritesReady, loadHeroSprites, releaseHeroes, spritesPending, SpriteFighterView } from '../render/spriteFighter';
 import { MATCH_EFFECTS } from '../render/prebake';
 import { arcFor, ArcShape, energyForMove, FX, heroEnergy, HeroEnergy, PAL, shadeColor, swingFx, whiten } from '../render/fxmap';
 import { DODGE_SOUNDS, sfx, SKILL_SOUNDS } from '../audio/Sfx';
@@ -17,7 +17,7 @@ import { music } from '../audio/Music';
 import { announcer } from '../audio/Announcer';
 import { buzz, prefs } from '../ui/prefs';
 import { buildArena, type ArenaView } from '../render/arena';
-import { queueArena } from '../render/arenaArt';
+import { queueArena, releaseArenas } from '../render/arenaArt';
 import { StageLights, type LitBody } from '../render/lighting';
 import { colorOf, accentOf } from '../ui/colors';
 import { koCinematic, playSuperCinematic, superConnect } from './cinematic';
@@ -620,7 +620,10 @@ export class GameScene extends Phaser.Scene {
     this.roundHurt.clear();
     this.lastPhase = null;
     this.introAt = null;
+    // the last match's scene is gone: what only it used leaves the GPU
     trimBakes(this.textures, MATCH_EFFECTS);
+    releaseArenas(this.textures, (this.game0?.arena ?? ARENAS[0]).theme);
+    releaseHeroes(this.textures, [...this.primary.roster.values()].map((r) => r.load.hero).concat((this.game0?.fighters(performance.now()) ?? []).map((f) => f.hero)));
   }
 
   /** The match goes on after a hold: no ticks are owed for the time it waited. */

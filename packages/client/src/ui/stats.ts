@@ -211,9 +211,9 @@ export function recordSurvival(heroId: number, wins: number): void {
   save();
 }
 
-/** A copy of the local records. Changing the copy does not change what is stored. */
-export function getStats(): StatsData {
-  return JSON.parse(JSON.stringify(data())) as StatsData;
+/** A match has been finished on this device. */
+export function hasPlayed(): boolean {
+  return Object.keys(data().modes).length > 0;
 }
 
 /** A duration in seconds as "45s", "12m" or "3h 20m"; a dash when there is none. */

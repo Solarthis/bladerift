@@ -7,6 +7,7 @@
  * hidden and resumes when it is shown again. Nothing runs per frame.
  */
 import { getAudioContext } from './Samples';
+import { atlasLoading } from '../render/atlasStore';
 import { prefs } from '../ui/prefs';
 
 /** A `music` entry of `public/assets/audio/manifest.json`. */
@@ -124,6 +125,8 @@ let graphRef: Graph | null = null;
 let volume: number | null = null;
 /** The track the game last asked for (null: silence). */
 let want: string | null = null;
+/** A gesture has come. Nothing may sound before it, so no track (1 to 2 MB) downloads before it either. */
+let unlocked = false;
 
 /** Builds the audio graph on first use, once an AudioContext exists. */
 function getGraph(): Graph | null {
@@ -175,6 +178,11 @@ function halt(s: Slot) {
   s.token++;
   clearTimeout(s.timer);
   s.el.pause();
+  // (one that was still loading stops its download)
+  if (s.pending) {
+    s.el.removeAttribute('src');
+    s.el.load();
+  }
   s.id = null;
   s.pending = false;
   s.resume = false;
@@ -205,7 +213,7 @@ function tuned(gr: Graph | null, id: string): boolean {
 function request(id: string | null, sec: number) {
   want = id;
   const gr = getGraph();
-  if (!gr) return; // no AudioContext yet: unlock() asks again
+  if (!gr || !unlocked) return; // unlock() asks again
   // A track still loading is superseded by any new request, even one for the track that is already audible.
   for (const s of gr.slots) if (s.pending && s.id !== id) halt(s);
   if (id === null) {
@@ -216,13 +224,19 @@ function request(id: string | null, sec: number) {
     }
     return;
   }
-  void loadAudioManifest().then((m) => {
+  const tune = (m: AudioManifest | null) => {
     if (want !== id) return; // superseded or stopped meanwhile
     if (tuned(gr, id)) return; // already audible or loading
+    if (atlasLoading()) {
+      // the fighters come first: on a slow line a track would take half their bandwidth
+      window.setTimeout(tune, 250, m);
+      return;
+    }
     const e = m?.music?.[id];
     if (!e || typeof e.file !== 'string') return; // not in the pack (or no manifest yet): keep what plays
     load(gr, id, e, sec);
-  });
+  };
+  void loadAudioManifest().then(tune);
 }
 
 /** Loads a track into the slot that is not audible, and activates it once the browser can play it. */
@@ -331,6 +345,7 @@ export const music = {
    * browser had refused it, and starts the wanted track if it has not started yet. Cheap to call on every gesture.
    */
   unlock(): void {
+    unlocked = true;
     const gr = getGraph();
     if (!gr) return;
     if (gr.ctx.state !== 'running') void gr.ctx.resume().catch(() => undefined);

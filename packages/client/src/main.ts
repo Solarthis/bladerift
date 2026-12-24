@@ -25,18 +25,34 @@ app?.start();
 
 // Service worker updates: apply a waiting update when not in a duel, never mid-fight.
 let pendingUpdate: ((reload?: boolean) => Promise<void>) | null = null;
-const updateSW = registerSW({
-  immediate: true,
-  onNeedRefresh() {
-    pendingUpdate = updateSW;
-    markUpdateReady();
-    applyWhenIdle();
-  },
-  onRegisteredSW(_url, reg) {
-    if (reg) setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
-  },
-});
-setUpdater(updateSW);
+function register() {
+  const updateSW = registerSW({
+    immediate: true,
+    onNeedRefresh() {
+      pendingUpdate = updateSW;
+      markUpdateReady();
+      applyWhenIdle();
+    },
+    onRegisteredSW(_url, reg) {
+      if (reg) setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+    },
+  });
+  setUpdater(updateSW);
+}
+if (navigator.serviceWorker?.controller) register();
+else {
+  // A first visit: the worker's 6 MB would hold up the fighters and the first match, so it comes when they are in. Then
+  // the art this page already has goes into the worker's caches (from the browser's own copy, not the network).
+  const early = performance.now() + 6000;
+  const quiet = setInterval(() => {
+    if (performance.now() < early || (app && !app.settled)) return;
+    clearInterval(quiet);
+    register();
+  }, 1000);
+  navigator.serviceWorker?.addEventListener('controllerchange', () => {
+    for (const e of performance.getEntriesByType('resource')) if (/\/assets\/(characters\/|art\/[a-z]+-[a-z0-9]+\.\w+\?r=)/.test(e.name)) void fetch(e.name, { cache: 'force-cache' }).catch(() => {});
+  }, { once: true });
+}
 function applyWhenIdle() {
   if (!pendingUpdate) return;
   if (document.body.dataset.screen === 'game') {

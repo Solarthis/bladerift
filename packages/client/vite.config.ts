@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -56,7 +58,17 @@ function p2pDev(): Plugin {
   };
 }
 
+/** The big pictures a match loads for itself, and their content revisions (src/render/artUrl.ts). */
+const ART = new URL('./public/assets/art/', import.meta.url);
+const MATCH_ART = /^((wall|floor|p|pillar)-[a-z]+|cut-\d+)\.(jpg|png)$/;
+const artRevs = Object.fromEntries(
+  readdirSync(ART)
+    .filter((f) => MATCH_ART.test(f))
+    .map((f) => [f, createHash('sha1').update(readFileSync(new URL(f, ART))).digest('hex').slice(0, 10)]),
+);
+
 export default defineConfig({
+  define: { __ART_REVS__: JSON.stringify(artRevs) },
   // relative paths: the same build runs at games.matsolutions.gy/bladerift/ and at the root of a LAN host
   base: './',
   server: { port: 5173, host: true },
@@ -89,10 +101,18 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,jpg,webp,woff2,json}'],
-        // fighter sprite atlases (~1 MB each) are not precached: they download for the heroes actually played and are
-        // cached at runtime (stale-while-revalidate: an updated atlas arrives on the next visit)
+        // fighter sprite atlases (~1 MB each), the cut-in busts and every arena but the hall are not precached: they
+        // download when a match needs them and stay cached (their URLs carry the content's revision). A duel in the hall
+        // works offline from the first visit.
         // (the Christmas theme is not either: only a page opened in its season asks for it, see src/season)
-        globIgnores: ['**/assets/characters/**', '**/assets/xmas-*'],
+        globIgnores: [
+          '**/assets/characters/**',
+          '**/assets/xmas-*',
+          ...Object.keys(artRevs).filter((f) => !f.includes('-hall.')).map((f) => `**/assets/art/${f}`),
+        ],
+        ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^r$/],
+        // the first visit's page is served by the worker as soon as it is ready, so what it plays with is kept too
+        clientsClaim: true,
         runtimeCaching: [
           {
             urlPattern: /\/assets\/xmas-[^/]+\.(js|css)$/,
@@ -101,8 +121,13 @@ export default defineConfig({
           },
           {
             urlPattern: /\/assets\/characters\//,
-            handler: 'StaleWhileRevalidate',
+            handler: 'CacheFirst',
             options: { cacheName: 'bladerift-fighters', expiration: { maxEntries: 40 } },
+          },
+          {
+            urlPattern: /\/assets\/art\/(wall|floor|p|pillar|cut)-/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'bladerift-art', expiration: { maxEntries: 60 } },
           },
           // the audio manifest names the files and their gains: it is always asked for fresh (it is precached too, and a
           // release updates it through the precache), and the sounds it names are cached once played

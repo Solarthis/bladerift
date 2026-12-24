@@ -57,6 +57,15 @@ export function prefetchHeroSprites(hero: number, textures?: Phaser.Textures.Tex
   else void heroAtlas(hero);
 }
 
+/** Drops the atlases of the heroes who are not in the coming match (each takes about 12 MB on the GPU). */
+export function releaseHeroes(textures: Phaser.Textures.TextureManager, keep: number[]) {
+  for (const hero of metas.keys()) {
+    if (keep.includes(hero)) continue;
+    metas.delete(hero);
+    if (textures.exists(texKey(hero))) textures.remove(texKey(hero));
+  }
+}
+
 /** The hero's atlas is still on its way (the scene hides the rig meanwhile). */
 export const spritesPending = (hero: number) => pending.has(hero) || atlasLoading(hero);
 
@@ -105,7 +114,7 @@ export class SpriteFighterView {
   private smearFace = 1;
   private readonly energy: number;
 
-  constructor(scene: Phaser.Scene, readonly hero: number, readonly meta: SpriteAtlasMeta, depth = 10) {
+  constructor(private readonly scene: Phaser.Scene, readonly hero: number, readonly meta: SpriteAtlasMeta, depth = 10) {
     this.scale = STAND_WORLD / (meta.base ?? meta.native);
     const first = meta.anims.idle?.frames[0] ?? Object.keys(meta.frames)[0];
     this.smear = scene.add.image(0, 0, texKey(hero), first).setScale(this.scale).setDepth(depth - 0.01).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
@@ -243,7 +252,8 @@ export class SpriteFighterView {
   }
 
   destroy() {
-    this.img.scene?.events.off(Phaser.Scenes.Events.PRE_RENDER, this.preRender, this);
+    // (the scene from the field: a shut-down scene has already taken it from the images)
+    this.scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.preRender, this);
     this.smear.destroy();
     this.img.destroy();
   }
