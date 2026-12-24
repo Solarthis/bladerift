@@ -7,6 +7,7 @@
  * left-handed swap through the same CSS variables the game reads (see prefs.ts applyPrefsToDocument).
  */
 import { connectedPads, KEYMAPS, PAD_LABELS } from '../input/Controls';
+import { seasonOpen } from '../season/season';
 import { updateReady } from '../update';
 import { KEY_ACTIONS, KeyAction, Prefs, prefs, Quality, setPref, withKeyOverrides } from './prefs';
 import './settings.css';
@@ -47,7 +48,7 @@ const ACTION_NAMES: Record<KeyAction, string> = {
 };
 
 const NUM_PREFS = ['volume', 'musicVol', 'sfxVol', 'voiceVol', 'shake', 'touchScale', 'touchOpacity'] as const;
-const BOOL_PREFS = ['haptics', 'highRefresh', 'fullscreen', 'damageNumbers', 'faceMove', 'leftHanded'] as const;
+const BOOL_PREFS = ['haptics', 'highRefresh', 'fullscreen', 'damageNumbers', 'faceMove', 'leftHanded', 'festive'] as const;
 type NumPref = (typeof NUM_PREFS)[number];
 type BoolPref = (typeof BOOL_PREFS)[number];
 const isNumPref = (k: string | undefined): k is NumPref => (NUM_PREFS as readonly string[]).includes(k ?? '');
@@ -118,6 +119,7 @@ function videoTab(p: Prefs): string {
   return `<section class="card st-card"><h3>Picture</h3>
     ${hint}
     ${qualitySeg(p.quality)}
+    ${seasonOpen() ? check('festive', 'Christmas theme', 'Snow and Santa on the title, through 5 January', p.festive) : ''}
     ${slider('shake', 'Screen shake', 'Explosions, hits and recoil', 0, 1, 0.1, p.shake)}
     ${check('highRefresh', 'High refresh rate', 'Every frame on 90-144 Hz screens. Uses more battery', p.highRefresh)}
     ${check('fullscreen', 'Fullscreen in matches', 'Android: fullscreen and landscape on the first tap', p.fullscreen)}

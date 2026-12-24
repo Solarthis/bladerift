@@ -10,6 +10,7 @@ effects library (MIT), and a recorded **audio pack** of CC0 and CC-BY 4.0 sounds
 | Heroes (portraits, sprite sheets, character bibles) | `art/characters/h*`, `packages/client/public/assets/characters` | Original designs, made for this project with AI image tools and the `tools/sprites` pipeline. The heroes take archetypes and legendary or historical names only; no franchise designs, likenesses or ability names are copied |
 | Arenas and stage effects | `art/arenas`, `packages/client/src/render/arena.ts`, `render/stageFx/` | Original, drawn in code and from project art |
 | UI illustrations, icons, app icon | `packages/client/src/ui/art.ts`, `art-src/icon.svg` | Inline SVG authored in code |
+| Christmas theme (Santa, garland, snow, bells) | `packages/client/src/season/` | Original, drawn in code; the bells are synthesized in `Sfx.ts` |
 | Synthesized sound effects | `packages/client/src/audio/Sfx.ts` | Synthesized at runtime with the Web Audio API, used where no recorded sample fits |
 
 ## PixelFX (third-party, MIT)

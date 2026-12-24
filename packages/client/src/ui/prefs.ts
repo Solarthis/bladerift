@@ -38,6 +38,8 @@ export interface Prefs {
   voiceVol: number;
   /** Graphics quality (default high). 'low' caps the render scale at the governor's middle step and trims effects. */
   quality: Quality;
+  /** The Christmas theme, in its season (season/season.ts). */
+  festive: boolean;
   /**
    * Set by reportRenderScale() when the frame governor dropped the render scale on this phone. Settings then offers
    * 'low'. It never changes `quality` by itself.
@@ -76,6 +78,7 @@ const DEFAULTS: Prefs = {
   sfxVol: 0.8,
   voiceVol: 0.9,
   quality: 'high',
+  festive: true,
   qualityHint: false,
   touchScale: 1,
   touchOpacity: 0.85,
@@ -126,6 +129,7 @@ function normalize(src: unknown): Prefs {
     sfxVol: num(p.sfxVol, 0, 1, DEFAULTS.sfxVol),
     voiceVol: num(p.voiceVol, 0, 1, DEFAULTS.voiceVol),
     quality: p.quality === 'low' ? 'low' : 'high',
+    festive: bool(p.festive, DEFAULTS.festive),
     qualityHint: bool(p.qualityHint, DEFAULTS.qualityHint),
     touchScale: num(p.touchScale, 0.8, 1.3, DEFAULTS.touchScale),
     touchOpacity: num(p.touchOpacity, 0.3, 1, DEFAULTS.touchOpacity),

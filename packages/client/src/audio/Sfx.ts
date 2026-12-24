@@ -38,7 +38,9 @@ export type SfxName =
   | 'dodgeBeast' | 'dodgeFog' | 'dodgeCharge' | 'dodgeShadow' | 'dodgeShield'
   // each hero's signature special, one sound per SkillId (SKILL_SOUNDS)
   | 'specLion' | 'specEmber' | 'specGate' | 'specRune' | 'specChain' | 'specStars' | 'specInk' | 'specDirk' | 'specFan'
-  | 'specTerror' | 'specScalpel' | 'specCharge' | 'specHound' | 'specShield';
+  | 'specTerror' | 'specScalpel' | 'specCharge' | 'specHound' | 'specShield'
+  // sleigh bells (the Christmas theme)
+  | 'bells';
 
 /** The dodge sound for each hero (DODGES index = hero id). */
 export const DODGE_SOUNDS: readonly SfxName[] = [
@@ -471,6 +473,7 @@ export class Sfx {
       case 'specCharge': this.sSpecCharge(opts); break;
       case 'specHound': this.sSpecHound(opts); break;
       case 'specShield': this.sSpecShield(opts); break;
+      case 'bells': this.sBells(opts); break;
     }
   }
 
@@ -1888,6 +1891,23 @@ export class Sfx {
     this.tone(v, t, 0.2, 'triangle', 500, 250, 0.1, 0.005);
     this.tone(v, t + 0.45, 0.3, 'sine', 1400, 1400, 0.16, 0.002);
     this.noise(v, t + 0.45, 0.1, 0.2, 4000, 2000, 'highpass', 0.001, 1);
+  }
+
+  /** Sleigh bells: three shakes of a harness, then two notes of a small bell. */
+  private sBells(o: PlayOpts): void {
+    const v = this.spawn('bells', o, 1.9, 0.45);
+    if (!v) return;
+    const t = v.t;
+    [0, 0.17, 0.34].forEach((at, i) => {
+      for (const f of [2510, 3170, 4230, 5480]) this.tone(v, t + at + Math.random() * 0.012, 0.22, 'sine', f, f, 0.035 - i * 0.004, 0.002);
+      this.noise(v, t + at, 0.07, 0.05, 7200, 6200, 'bandpass', 0.002, 2);
+    });
+    // (a bell's partials are not whole multiples: hum, strike note, the bright one that dies first)
+    [[0.52, 1318.5], [0.72, 1568]].forEach(([at, f]) => {
+      this.tone(v, t + at, 1.1, 'sine', f, f, 0.1, 0.002);
+      this.tone(v, t + at, 0.7, 'sine', f * 2.76, f * 2.76, 0.035, 0.002);
+      this.tone(v, t + at, 0.3, 'sine', f * 5.4, f * 5.4, 0.014, 0.001);
+    });
   }
 
   private sCountdown(o: PlayOpts): void {

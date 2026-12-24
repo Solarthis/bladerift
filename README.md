@@ -42,6 +42,11 @@ LT block, RT Rift Art, right-stick click or View stance, Start pauses. Every men
 moves, A picks, B goes back, LB / RB change tabs. With two players on one device, the first controller connected is player 1
 and the second player 2; a controller unplugged mid-match pauses a local match, and plugged back in it carries on.
 
+## Christmas
+
+From 1 December through 5 January (the device's own date) the title gets a garland, snow and Santa, and he flies past after
+a win. It ends by itself; Settings > Video switches it off. `?xmas=1` or `?xmas=0` in the address stands in for the calendar.
+
 ## Running it
 
 Node.js 20 or newer.

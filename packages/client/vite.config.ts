@@ -91,8 +91,14 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,png,jpg,webp,woff2,json}'],
         // fighter sprite atlases (~1 MB each) are not precached: they download for the heroes actually played and are
         // cached at runtime (stale-while-revalidate: an updated atlas arrives on the next visit)
-        globIgnores: ['**/assets/characters/**'],
+        // (the Christmas theme is not either: only a page opened in its season asks for it, see src/season)
+        globIgnores: ['**/assets/characters/**', '**/assets/xmas-*'],
         runtimeCaching: [
+          {
+            urlPattern: /\/assets\/xmas-[^/]+\.(js|css)$/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'bladerift-season', expiration: { maxEntries: 4 } },
+          },
           {
             urlPattern: /\/assets\/characters\//,
             handler: 'StaleWhileRevalidate',

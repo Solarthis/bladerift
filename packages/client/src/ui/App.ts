@@ -34,6 +34,7 @@ import { ArcadeRun, arcadeSummary, ArcadeStage, renderLadder, renderRunOver, ren
 import { recordMatch, renderStats } from './stats';
 import { DummyMode, mountTraining, Training } from './training';
 import { showMoveList } from './moveList';
+import { dress } from '../season/season';
 
 /**
  * Screens. `game` hides the menus (the match runs under #ui); `modes` is a run's own screens (the arcade ladder, the
@@ -163,6 +164,8 @@ export class App {
   private localHold = false;
   /** The local match whose fight is on screen (loaded, VS card gone): its intro may run out (see holdLocal). */
   private seenWorld: Room['world'] = null;
+  /** Takes the Christmas theme off the screen shown (season/season.ts). */
+  private undress = () => {};
 
   start() {
     this.fit();
@@ -291,6 +294,9 @@ export class App {
     const tl = this.ui.querySelector<HTMLCanvasElement>('canvas.title-hero.left');
     const tr = this.ui.querySelector<HTMLCanvasElement>('canvas.title-hero.right');
     if (tl && tr) startTitleShowcase(tl, tr);
+    // (a win is one by a player on this device: a spectator's results stay plain)
+    const won = s === 'results' && this.sessions.some((x) => x.selfId === this.lastEnd?.winnerId);
+    if (s === 'title' || won) this.undress = dress(this.ui.firstElementChild as HTMLElement, won ? 'win' : 'title');
     // once the title is up and quiet, every hero's atlas downloads to the device in the background (your own hero first),
     // so hero select and the match never wait for one
     if (tl && tr && !this.warmed) {
@@ -318,6 +324,7 @@ export class App {
 
   /** Leaving a screen: its mounted widgets go (the hero select and settings listen for keys; training is a menu). */
   private teardown(next: Screen) {
+    this.undress();
     if (this.screen === 'fighter') {
       this.heroSel?.destroy();
       this.heroSel = null;
@@ -1195,6 +1202,7 @@ export class App {
 
   private showRunOver(opts: { title: string; stats: string[]; tone: 'win' | 'lose'; retryLabel: string }, retry: () => void) {
     this.showModes((root) => renderRunOver(root, opts, retry, () => this.quitRun()), 'results');
+    if (opts.tone === 'win') this.undress = dress(this.ui.firstElementChild as HTMLElement, 'win');
   }
 
   /** Ends the run in progress (a quit or a leave). The run records its own result once. */
