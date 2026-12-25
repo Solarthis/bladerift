@@ -51,7 +51,7 @@
 .hp-pips { flex: none; }
 .hp-bar { height: clamp(18px, calc(var(--u) * 5.2), 30px); }
 .hp-num { font-size: clamp(11px, calc(var(--u) * 2.8), 18px); }
-.hud-round { font-size: clamp(10px, calc(var(--u) * 2.8), 16px); }
+.hud-round { font-size: clamp(11px, calc(var(--u) * 2.8), 16px); }
 .hud-clock { font-size: clamp(26px, calc(var(--u) * 7.5), 52px); }
 
 /* Rift row: the Art icon (lights up when ready), the segmented gauge, the loadout icons */
@@ -111,7 +111,7 @@
   justify-content: center;
   font-family: var(--font);
   font-weight: 800;
-  font-size: clamp(9px, calc(var(--u) * 2.3), 14px);
+  font-size: clamp(11px, calc(var(--u) * 2.3), 14px);
   line-height: 1;
   letter-spacing: 0.6px;
   color: #fff;

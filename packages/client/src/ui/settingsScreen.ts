@@ -9,7 +9,7 @@
 import { connectedPads, KEYMAPS, PAD_LABELS } from '../input/Controls';
 import { seasonOpen } from '../season/season';
 import { updateReady } from '../update';
-import { KEY_ACTIONS, KeyAction, Prefs, prefs, Quality, setPref, withKeyOverrides } from './prefs';
+import { canFullscreen, KEY_ACTIONS, KeyAction, Prefs, prefs, Quality, setPref, withKeyOverrides } from './prefs';
 import './settings.css';
 
 export interface SettingsOptions {
@@ -21,6 +21,8 @@ export interface SettingsOptions {
   version: string;
   /** Shows an update button in the Game tab when given (the caller runs the update check). */
   onUpdate?: () => void;
+  /** A phone or tablet without a keyboard: Controls opens on Touch, with the keys folded away. */
+  touchFirst?: boolean;
 }
 
 type Tab = 'audio' | 'video' | 'controls' | 'game';
@@ -118,15 +120,15 @@ function videoTab(p: Prefs): string {
     ${seasonOpen() ? check('festive', 'Christmas theme', 'Snow and Santa on the title, through 5 January', p.festive) : ''}
     ${slider('shake', 'Screen shake', 'Explosions, hits and recoil', 0, 1, 0.1, p.shake)}
     ${check('highRefresh', 'High refresh rate', 'Every frame on 90-144 Hz screens. Uses more battery', p.highRefresh)}
-    ${check('fullscreen', 'Fullscreen in matches', 'Android: fullscreen and landscape on the first tap', p.fullscreen)}
+    ${canFullscreen() ? check('fullscreen', 'Fullscreen in matches', 'Fullscreen and landscape on the first tap', p.fullscreen) : ''}
   </section>`;
 }
 
-/** Touch preview: a stick and a 3x3 cluster of the seven buttons, scaled and faded with the same prefs. */
-const PREVIEW_CELLS = ['Heal', 'Art', 'Skill', 'Roll', 'B', 'Jump', '', 'A', ''];
+/** Touch preview: a stick and the 3x3 cluster, scaled and faded with the same prefs. */
+const PREVIEW_CELLS = ['Stance', 'Rift Art', 'Heal', 'Block', 'Jump', 'Heavy', 'Dodge', 'Skill', 'Light'];
 
 function touchPreview(p: Prefs): string {
-  const cells = PREVIEW_CELLS.map((c) => (c ? `<span>${c}</span>` : '<span class="empty"></span>')).join('');
+  const cells = PREVIEW_CELLS.map((c) => `<span>${c}</span>`).join('');
   return `<div class="st-pv${p.leftHanded ? ' lh' : ''}" style="--touch-scale:${p.touchScale};--touch-opacity:${p.touchOpacity}" aria-hidden="true">
     <div class="st-pv-stick"></div>
     <div class="st-pv-grid">${cells}</div>
@@ -153,6 +155,10 @@ function keysCard(pending: KeyAction | null, note: string): string {
     <div class="st-actions"><button type="button" data-act="reset-keys">Reset to defaults</button></div>
   </section>`;
 }
+
+const KEYS_FOLDED = `<section class="card st-card"><h3>Keyboard</h3>
+    <div class="st-actions"><button type="button" data-act="keys">Change the keys</button></div>
+  </section>`;
 
 /** The controller layout (fixed) and which controllers are connected now. */
 function padCard(): string {
@@ -181,9 +187,8 @@ function gameTab(p: Prefs, opts: SettingsOptions): string {
   const update = opts.onUpdate
     ? `<button type="button" class="update-btn inline${updateReady() ? ' ready' : ''}" data-act="update">${updateReady() ? 'Update ready' : 'Update game'}</button>`
     : '';
-  return `<section class="card st-card"><h3>Feedback</h3>
-    ${check('haptics', 'Vibration', 'Bursts, hits and shield cracks. iPhone ignores it', p.haptics)}
-  </section>
+  const buzz = 'vibrate' in navigator ? `<section class="card st-card"><h3>Feedback</h3>${check('haptics', 'Vibration', 'Bursts, hits and shield cracks', p.haptics)}</section>` : '';
+  return `${buzz}
   <section class="card st-card"><h3>About</h3>
     <div class="st-row"><span class="st-name">Version <b>${esc(opts.version)}</b></span>${update}</div>
     <p class="st-credits">Music, voice and sounds: Kenney, Emma_MA, beardalaxy, Juhani Junkala, HydroGene, nene, MintoDog,
@@ -204,6 +209,8 @@ export function mountSettings(root: HTMLElement, opts: SettingsOptions): { destr
   let pending: KeyAction | null = null;
   /** A message under the keyboard list (a blocked key). */
   let note = '';
+  /** The keyboard card is folded to one button. */
+  let folded = !!opts.touchFirst;
 
   root.innerHTML = `<div class="st">
     <div class="hdr"><button class="back" data-act="back" aria-label="Back">‹</button><h2>Settings</h2></div>
@@ -230,7 +237,7 @@ export function mountSettings(root: HTMLElement, opts: SettingsOptions): { destr
     bodyEl.innerHTML =
       tab === 'audio' ? audioTab(p)
       : tab === 'video' ? videoTab(p)
-      : tab === 'controls' ? keysCard(pending, note) + padCard() + touchCard(p)
+      : tab === 'controls' ? (opts.touchFirst ? touchCard(p) + padCard() + (folded ? KEYS_FOLDED : keysCard(pending, note)) : keysCard(pending, note) + padCard() + touchCard(p))
       : gameTab(p, opts);
   };
 
@@ -299,6 +306,11 @@ export function mountSettings(root: HTMLElement, opts: SettingsOptions): { destr
           break;
         case 'update':
           opts.onUpdate?.();
+          break;
+        case 'keys':
+          folded = false;
+          paintBody();
+          bodyEl.querySelector<HTMLElement>('[data-bind]')?.focus();
           break;
         case 'reset-keys':
           pending = null;

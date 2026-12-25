@@ -91,6 +91,9 @@ button.big {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 0 0 3px rgba(0, 0, 0, 0.12), 0 3px 0 rgba(0, 0, 0, 0.4);
 }
 button.small { font-size: 13px; min-height: var(--tap); padding: 8px 14px; }
+/* a control drawn lower than a thumb needs takes taps 44 px high */
+:is(.back, .md-back, .md-end, .md-go, .hdr-tool, .small, .seg, .st-tab, .tr-tab, .ml-close) { position: relative; }
+:is(.back, .md-back, .md-end, .md-go, .hdr-tool, .small, .seg, .st-tab, .tr-tab, .ml-close)::before { content: ''; position: absolute; inset: min(0px, calc(50% - 22.5px)) 0; }
 button:disabled { opacity: 0.5; cursor: default; }
 button:disabled:hover { border-color: rgba(255, 230, 190, 0.2); background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.03)); }
 input {
@@ -280,7 +283,7 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .menu .quiet button, .menu-hero em { font-size: 12px; }
   .menu-hero b { font-size: 14px; }
 }
-.credit { color: var(--dim); font-size: 11px; opacity: 0.6; margin-top: 4px; }
+.credit { color: var(--dim); font-size: 11px; margin-top: 4px; }
 
 /* ------------------------------------------------------------------ fighter */
 #fname { width: 100%; text-align: center; font-weight: 800; }
@@ -409,7 +412,7 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   z-index: 1;
   padding: 1px 9px 2px;
   border-radius: 6px;
-  background: var(--c, #7a6a96);
+  background: color-mix(in srgb, var(--c, #7a6a96) 52%, #120c1c);
   color: #fff;
   font-family: var(--display);
   font-size: clamp(11px, 2.8vh, 15px);
@@ -517,7 +520,7 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   text-shadow: 0 2px 0 #2a1430;
 }
 .code-box b.lan-addr { letter-spacing: 1px; font-size: clamp(15px, 4.2vh, 22px); }
-.code-box small { color: var(--dim); font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; font-size: 10.5px; }
+.code-box small { color: var(--dim); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
 .code-box .small { min-height: 34px; padding: 4px 12px; }
 #qr { width: clamp(46px, 13vh, 76px); height: clamp(46px, 13vh, 76px); border-radius: 6px; padding: 3px; background: var(--ink); image-rendering: pixelated; }
 
@@ -533,9 +536,9 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   background: linear-gradient(180deg, rgba(30, 21, 44, 0.94), rgba(18, 12, 28, 0.94));
   border-color: rgba(233, 182, 74, 0.22);
 }
-.opt-h, .opt > span:first-child {
+.opt-h, .opt:not(.opt-bot) > span:first-child {
   color: var(--dim);
-  font-size: clamp(10px, 2.6vh, 12px);
+  font-size: clamp(11px, 2.6vh, 12px);
   font-weight: 800;
   letter-spacing: 1.2px;
   line-height: 1.1;
@@ -576,7 +579,7 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   bottom: 0;
   background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.88));
   font-weight: 800;
-  font-size: clamp(9.5px, 2.6vh, 12.5px);
+  font-size: clamp(11px, 2.6vh, 12.5px);
   line-height: 1.1;
   padding: 10px 4px 3px;
   white-space: nowrap;
@@ -590,8 +593,8 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .arena:disabled:hover img { transform: none; }
 /* option rows: a small caps label over a segmented pill track */
 .opt { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; align-items: center; }
-.opt > span:first-child { grid-column: 1 / -1; }
-.opt-bot { grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; }
+.opt:not(.opt-bot) > span:first-child { grid-column: 1 / -1; }
+.opt-bot { grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; }
 .segs {
   display: flex;
   gap: 2px;
@@ -626,7 +629,7 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   background: linear-gradient(180deg, #f5cc6a, #d9a03e);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 10px rgba(233, 182, 74, 0.35);
 }
-.seg.tog { flex: none; min-width: 52px; padding: 2px 10px; border-color: var(--line); background: rgba(0, 0, 0, 0.38); }
+.seg.tog { flex: none; min-width: 72px; text-transform: none; padding: 2px 10px; border-color: var(--line); background: rgba(0, 0, 0, 0.38); }
 .seg.tog.on, .seg.tog.on:hover { border-color: var(--gold-hi); background: linear-gradient(180deg, #f5cc6a, #d9a03e); color: #1b1006; }
 .seg-val { align-self: center; color: var(--ink); font-weight: 800; font-size: 13px; padding: 0 6px; }
 .seg:disabled { cursor: default; }
@@ -650,19 +653,39 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .lobby-go button.big { animation: none; } }
 .wait { color: var(--dim); font-weight: 700; text-align: center; padding: 10px 0; }
 
-/* very short screens (an old 320 px high phone): the settings column drops its arena caption and tightens */
+/* phones held sideways: each setting is one row a thumb high, its label beside it; the five arenas share a row (the line
+   above them names the one chosen) */
+@media (max-height: 480px) and (orientation: landscape) {
+  .lobby { grid-template-columns: minmax(0, 1fr) clamp(262px, 38vw, 400px); }
+  .lobby-opts { justify-content: space-between; }
+  .arenas { flex: 0 1 60px; min-height: 44px; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+  .arenas > .arena:nth-child(n) { grid-column: auto; }
+  .arena span { display: none; }
+  .opt { grid-template-columns: 72px minmax(0, 1fr); column-gap: 8px; }
+  .opt:not(.opt-bot) > span:first-child { grid-column: auto; letter-spacing: 0.4px; }
+  .seg { min-height: 38px; padding: 2px; }
+}
+/* very short screens (an old 320 px high phone) */
 @media (max-height: 360px) {
   .lobby-opts { gap: 4px; padding: 6px; }
   .opt-h { display: none; }
-  .arenas { min-height: 44px; }
-  .opt { gap: 1px; }
-  .seg { min-height: 26px; }
-  .lobby-go button.big { min-height: 38px; }
+  .lobby-go button.big { min-height: 44px; }
 }
 /* portrait windows: the face-off on top, the settings under it */
 @media (orientation: portrait) {
   .lobby { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; max-height: none; }
   .arenas { flex: none; height: clamp(90px, 16vh, 150px); }
+}
+
+/* a phone held upright: two small fighter cards (who, and as whom), the settings, and Fight! pinned to the foot */
+@media (orientation: portrait) and (max-width: 480px) {
+  .lobby { grid-template-rows: minmax(210px, 1fr) auto; }
+  .seat-hero small, .seat-meta, .seats .vs::before { display: none; }
+  .seats .vs { width: 26px; }
+  .vs span { font-size: 20px; }
+  .lobby-opts { overflow: visible; }
+  .arenas { height: 100px; }
+  .lobby-go { position: sticky; bottom: calc(-1 * max(clamp(6px, 2vh, 16px), env(safe-area-inset-bottom))); z-index: 2; padding: 6px 0; background: #150e20; }
 }
 
 /* ------------------------------------------------------------------ results */
@@ -706,7 +729,7 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   filter: saturate(0.75) brightness(0.85);
 }
 .res-body { min-width: 0; display: flex; flex-direction: column; align-items: center; }
-.res-side b { font-family: var(--display); font-weight: 400; font-size: clamp(16px, 4.4vh, 24px); color: var(--c); white-space: nowrap; }
+.res-side b { font-family: var(--display); font-weight: 400; font-size: clamp(16px, 4.4vh, 24px); color: color-mix(in srgb, var(--c) 55%, var(--ink)); white-space: nowrap; }
 .res-side small { color: var(--dim); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
 .res-side div { color: var(--dim); font-size: clamp(11px, 2.9vh, 13px); font-weight: 700; }
 .res-side.won { opacity: 1; box-shadow: 0 0 30px rgba(233, 182, 74, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
@@ -731,36 +754,8 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .settings input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--gold); margin: 0; }
 .settings label.check { justify-content: flex-start; }
 .settings label.check input { order: -1; }
-/* how to play: the controls table and the rules side by side; only the rules panel scrolls, and only when it must */
-.howto {
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-  max-width: 1180px;
-  max-height: 760px;
-  margin: 0 auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-  gap: var(--gap);
-  font-size: clamp(12px, 3.2vh, 14.5px);
-  line-height: 1.42;
-}
-.howto > .card { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: clamp(8px, 2vh, 16px) clamp(10px, 1.6vw, 18px); }
-.howto h3 { margin: 0 0 6px; color: var(--gold-hi); font-family: var(--display); font-weight: 400; font-size: clamp(14px, 3.8vh, 19px); letter-spacing: 0.5px; }
-.howto p { margin: 0 0 8px; }
-.howto ul { margin: 6px 0 0; padding-left: 18px; }
-.howto li { margin: 3px 0; }
-.howto table { width: 100%; border-collapse: collapse; font-size: clamp(10.5px, 2.8vh, 13.5px); line-height: 1.2; margin: 0 0 8px; }
-.howto th { color: var(--gold); font-family: var(--display); font-weight: 400; font-size: clamp(11.5px, 3vh, 14px); letter-spacing: 0.4px; }
-.howto td, .howto th { padding: clamp(2px, 0.8vh, 6px) clamp(4px, 0.8vw, 8px); border-bottom: 1px solid var(--line); text-align: left; }
-.howto td:first-child { color: var(--dim); font-weight: 700; }
-.howto .howto-pad { color: var(--dim); font-size: 0.92em; margin: 0; }
-.howto .howto-sub { margin-top: clamp(8px, 2vh, 14px); }
 /* a controller in use: the focused control shows its ring (input/PadNav.ts; a pointer or a key takes it away again) */
 body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
-@media (orientation: portrait) {
-  .howto { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); max-height: none; }
-}
 
 /* ------------------------------------------------------------------ in-game HUD */
 .hud {
@@ -791,7 +786,7 @@ body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline
 }
 .hp-side.right .hp-top { flex-direction: row-reverse; }
 .hp-name {
-  color: var(--c);
+  color: color-mix(in srgb, var(--c) 55%, var(--ink));
   letter-spacing: 0.6px;
   text-transform: uppercase;
   text-shadow: 0 2px 0 #000, 0 0 10px rgba(0, 0, 0, 0.6);
@@ -1107,6 +1102,8 @@ button.danger:hover { border-color: #ff8a78; }
   pointer-events: none;
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
+/* (the foot of the lobby is Fight!) */
+body[data-screen='lobby'] .toast { top: max(8px, env(safe-area-inset-top)); bottom: auto; }
 /* (the menus work upright too: only a match asks for landscape) */
 #rotate { display: none; }
 body.portrait[data-screen='game'] #rotate {

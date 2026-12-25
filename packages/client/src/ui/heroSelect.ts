@@ -242,6 +242,8 @@ export function mountHeroSelect(root: HTMLElement, opts: HeroSelectOpts): { dest
     swatches.forEach((el, i) => {
       el.classList.toggle('on', i === color);
       el.setAttribute('aria-pressed', String(i === color));
+      // (a phone shows the colours in one row that scrolls)
+      if (i === color) el.parentElement!.scrollLeft = el.offsetLeft - el.parentElement!.clientWidth / 2 + el.offsetWidth / 2;
     });
 
   /** The stage (portrait, live sprite, plate) and the info panel show the cursor's hero. */

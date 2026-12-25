@@ -14,7 +14,7 @@
 .seat-hero { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; max-width: 100%; }
 .seat-hname, .seat-hero small { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seat-hname { color: var(--gold-hi); font-family: var(--display); font-size: clamp(12.5px, 3.4vh, 17px); letter-spacing: 0.3px; line-height: 1.15; }
-.seat-hero small { color: var(--dim); font-size: clamp(10.5px, 2.8vh, 13px); font-style: italic; font-weight: 700; line-height: 1.2; }
+.seat-hero small { color: var(--dim); font-size: clamp(11px, 2.8vh, 13px); font-style: italic; font-weight: 700; line-height: 1.2; }
 .seat-class { display: flex; align-items: center; gap: 5px; font-size: clamp(11.5px, 3vh, 14px); font-weight: 700; color: var(--dim); white-space: nowrap; }
 .seat-class img { width: clamp(16px, 4.4vh, 24px); height: clamp(16px, 4.4vh, 24px); border-radius: 5px; }
 
@@ -47,7 +47,7 @@
   border: 1px solid var(--line);
   background: rgba(0, 0, 0, 0.3);
   color: var(--dim);
-  font-size: clamp(10px, 2.7vh, 12px);
+  font-size: clamp(11px, 2.7vh, 12px);
   font-weight: 800;
   letter-spacing: 0.6px;
   text-transform: uppercase;
@@ -63,7 +63,7 @@
   font: 800 13px Nunito, sans-serif; text-decoration: none; backdrop-filter: blur(6px);
 }
 /* (the two pills are slim: a thumb gets 44 px) */
-.arcade-back::before, .update-btn:not(.inline)::before { content: ''; position: absolute; inset: -7px 0; }
+.arcade-back::before, .update-btn::before { content: ''; position: absolute; inset: -7px 0; }
 .arcade-back:hover { background: rgba(255, 255, 255, 0.16); }
 
 /* the Update button: top right of the title screen while an update is ready, and always inline in Settings */
@@ -74,4 +74,4 @@
 }
 .update-btn:hover { background: rgba(255, 255, 255, 0.16); }
 .update-btn.ready { background: linear-gradient(180deg, #ffd98a, #e9a93a); color: #2a1406; box-shadow: 0 0 14px rgba(233, 182, 74, 0.55); }
-.update-btn.inline { position: static; }
+.update-btn.inline { position: relative; inset: auto; }

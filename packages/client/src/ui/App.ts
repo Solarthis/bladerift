@@ -7,7 +7,7 @@ import {
 import { BootScene } from '../game/BootScene';
 import { GameScene, LocalPlayer } from '../game/GameScene';
 import { FramePacer, installPacer } from '../game/pacing';
-import { connectedPads, controlPrefs, GamepadSource, InputSource, isTouchDevice, keyLabels, KEY_LABEL, KeyboardSource, KeyScheme, MergedSource, PAD_LABELS, refreshControls, TouchSource } from '../input/Controls';
+import { connectedPads, GamepadSource, InputSource, isTouchDevice, KeyboardSource, KeyScheme, MergedSource, refreshControls, TouchSource } from '../input/Controls';
 import { onPadConnection, onPadPress, pressBack, setPause, startPadNav } from '../input/PadNav';
 import { Profile, Session } from '../net/Session';
 import { localRoom } from '../net/transport';
@@ -38,6 +38,7 @@ import { keepLobbyChoice, keepRun, lobbyChoices, savedRuns } from './runStore';
 import { hasPlayed, recordMatch, renderStats } from './stats';
 import { DummyMode, mountTraining, Training } from './training';
 import { showMoveList } from './moveList';
+import { mountHowto } from './howto';
 import { mountKeyStrip, wantsKeyStrip } from './keyStrip';
 import { dress } from '../season/season';
 
@@ -493,7 +494,7 @@ export class App {
       case 'settings':
         return `<div class="settings-host"></div>`;
       case 'howto':
-        return this.renderHowto();
+        return `${this.header('How to play', 'back', '<div class="hw-tabs" role="tablist" aria-label="Controls"></div>')}<div class="howto"></div>`;
       default:
         return '';
     }
@@ -542,7 +543,7 @@ export class App {
             <div class="seat-art"><div class="bot-mystery" aria-hidden="true"><span>?</span></div><span class="seat-no">CPU</span></div>
             <div class="seat-info">
               <b class="seat-name">Bot</b>
-              <div class="seat-hero"><span class="seat-hname">Mystery hero</span><small>drawn when the duel starts</small></div>
+              <div class="seat-hero"><span class="seat-hname">Mystery hero</span><small>drawn at the start</small></div>
               <div class="seat-meta"><span class="bot-lvl">${esc(lvl)} bot</span></div>${takeSide}
             </div></div>`;
         }
@@ -568,7 +569,7 @@ export class App {
     const codeBox = this.mode === 'online' ? `<div class="code-box"><div><small>Match code</small><b>${esc(this.code)}</b></div><img id="qr" alt="QR code"><button class="small" data-act="share">Share link</button></div>` : '';
     const lanBox = this.mode === 'lan' && this.lan ? `<div class="code-box"><div><small>Join on this Wi&#8209;Fi</small><b class="lan-addr">${esc(this.lan.join.replace(/^https?:\/\//, ''))}</b></div></div>` : '';
     const title = this.mode === 'online' ? 'Duel lobby' : this.mode === 'lan' ? 'Wi‑Fi duel' : this.mode === 'local' ? 'Two players' : 'Practice';
-    const botRow = this.mode !== 'local' ? `<div class="opt opt-bot"><span>Bot</span>${host ? `<button class="seg tog ${l.bot ? 'on' : ''}" data-act="bot">${l.bot ? 'On' : 'Off'}</button>` : `<span class="seg-val">${l.bot ? 'On' : 'Off'}</span>`}
+    const botRow = this.mode !== 'local' ? `<div class="opt opt-bot">${host ? `<button class="seg tog ${l.bot ? 'on' : ''}" data-act="bot" aria-pressed="${l.bot}">Bot ${l.bot ? 'on' : 'off'}</button>` : `<span class="seg-val">Bot ${l.bot ? 'on' : 'off'}</span>`}
       <div class="segs ${l.bot ? '' : 'off'}">${(['easy', 'normal', 'hard'] as const).map((lv) => `<button class="seg ${l.botLevel === lv ? 'on' : ''}" ${host ? `data-level="${lv}"` : 'disabled'}>${lv}</button>`).join('')}</div></div>` : '';
     return `${this.header(title, 'leave', '<button class="small hdr-tool" data-act="movelist">Move list</button>')}
       <div class="lobby">
@@ -610,44 +611,6 @@ export class App {
       <div class="row res-acts">${this.sessions.some((x) => x.isHost) ? `<button class="big primary" data-act="rematch">Rematch</button>` : ''}<button class="big" data-act="toLobby">Lobby</button><button class="big" data-act="leave">Main menu</button></div></div>`;
   }
 
-  private renderHowto() {
-    // (the solo column names the player's own keys when they were remapped in Settings)
-    const k = { ...KEY_LABEL, solo: keyLabels('solo') };
-    const row = (label: string, key: keyof (typeof k)['solo']) => `<tr><td>${label}</td><td>${k.solo[key]}</td><td>${k.p1[key]}</td><td>${k.p2[key]}</td></tr>`;
-    return `${this.header('How to play')}
-      <div class="howto">
-      <div class="card howto-keys">
-        <h3>Controls</h3>
-        <table><tr><th></th><th>Keyboard</th><th>Player 1</th><th>Player 2</th></tr>
-          ${row('Move', 'left')}${row('Jump (again in the air)', 'jump')}${row('Light attack (combo; an air combo in the air)', 'a')}${row('Heavy attack · plunge in the air', 'b')}${row('Skill', 'skill')}${row('Roll / air dash', 'roll')}${row('Heal flask', 'heal')}${row('Block · perfect block (parry)', 'block')}${row('Stance (second weapon)', 'stance')}${row('Rift Art', 'special')}
-        </table>
-        <p class="howto-pad">Phone: ${controlPrefs().leftHanded ? 'joystick on the right, buttons on the left' : 'joystick on the left, buttons on the right'}.</p>
-        <h3 class="howto-sub">Controller</h3>
-        <table><tr><th></th><th>Xbox</th><th>PlayStation</th></tr>
-          ${PAD_LABELS.map(([what, xb, ps]) => `<tr><td>${what}</td><td>${xb}</td><td>${ps}</td></tr>`).join('')}
-        </table>
-        <p class="howto-pad">Menus: d-pad or left stick to move, A (Cross) to pick, B (Circle) to go back, LB / RB to change tabs. Two players on one device: the first controller connected is player 1, the second is player 2.</p>
-      </div>
-      <div class="card howto-rules" data-keep="howto">
-        <h3>How to win</h3>
-        <p>Knock your opponent out to win the round. Win the number of rounds set in the lobby (1, 2 or 3) to take the match. If time runs out, more health wins.</p>
-        <p><b>Stance:</b> every hero carries a <b>second weapon</b> with a moveset of its own, for the range the first one handles worst. Press <b>Stance</b> to switch, on the ground or in the air: Gilgamesh draws his golden Kingsblade from a portal for close work, Cú Chulainn throws barbed darts from afar, Dumas fences with a musketeer's rapier, Humbaba breathes fire, the Pale Rider's shadow strikes for her. Light and Heavy then use that weapon until you switch back; the tile shows the weapon you would switch to. Each hero's move list has its second stance.</p>
-        <p><b>Block and perfect block:</b> hold <b>Block</b> (or <b>down</b> on the ground) to guard against hits from the side you face: you take a little chip damage, and guard breakers, unblockable moves and Rift Arts get through. Press <b>Block just before</b> a hit lands for a <b>perfect block</b>: it parries <b>any</b> attack, from any side and even in the air, Rift Arts included. You take nothing, a melee attacker is staggered so you can punish, and an ordinary shot flies straight back at whoever fired it (unblockable shots and Rift Art volleys are turned aside). The timing is tight (about 1/8 s): pressing again within 3/4 s only guards, and a perfect block that catches nothing costs a little Rift gauge, so guessing has a price. Throws still beat a block. Swinging a melee weapon into a shot cuts it out of the air, so you can fight your way in against archers and casters.</p>
-        <p><b>Classes and Rift Arts:</b> every hero fights with its own weapon, special, dodge and Rift Art. The Rift gauge under your health fills slowly on its own and fast when you hit or get hit; when it glows, unleash the Art. The Assassin's <b>Flash Step</b> even works while you are being comboed.</p>
-        <ul>
-          <li><b>Combos:</b> keep pressing a weapon button to chain its strikes.</li>
-          <li><b>Hold</b> the Lance to charge a lunge, the Bow for a heavy shot, the Shield to block. Block just before a hit to <b>parry</b>.</li>
-          <li><b>Launcher:</b> down + light on the ground pops them high into the air; jump after them and keep hitting.</li>
-          <li><b>Air combo:</b> tap light attack while jumping or falling: two quick swings and a finisher that knocks them down. Your swings slow your fall, and a foe you juggle floats with you; land to start a new one.</li>
-          <li><b>Down + attack</b> in the air: a plunging strike that bounces you off a hit. <b>Down + jump</b>: drop through a ledge. <b>Down</b> in the air falls fast; on the ground it crouches under high swings.</li>
-          <li><b>Walls and ledges:</b> slide down a wall and jump off it; grab a ledge and jump to climb. <b>Roll in the air</b> to dash. A hit that lands can be cancelled into a jump.</li>
-          <li>Rolling makes you untouchable for a moment. One heal flask per round, and a hit while drinking spills it.</li>
-          <li><b>Heat:</b> ranged heroes (bow, staff, Gilgamesh's Gate) build heat with every shot. About five quick shots overheat the weapon, which then needs about 1.5 s to cool (the strip under your health bar shows it).</li>
-        </ul>
-      </div>
-      </div>`;
-  }
-
   // ------------------------------------------------------------------ binding
 
   private bind(root: HTMLElement) {
@@ -661,6 +624,7 @@ export class App {
     if (this.screen === 'fighter') this.mountHeroSelect(root);
     if (this.screen === 'lobby') this.bindLobby(root);
     if (this.screen === 'settings') this.mountSettingsUi(root);
+    if (this.screen === 'howto') mountHowto(root, connectedPads().length ? 'pad' : isTouchDevice() && !this.keys ? 'touch' : 'keys', this.profiles[0].load);
     if (this.screen === 'online') {
       const inp = root.querySelector<HTMLInputElement>('#code');
       inp?.addEventListener('keydown', (e) => e.key === 'Enter' && this.act('join', inp));
@@ -722,6 +686,7 @@ export class App {
       },
       onBack,
       onUpdate,
+      touchFirst: isTouchDevice() && !this.keys,
     });
   }
 

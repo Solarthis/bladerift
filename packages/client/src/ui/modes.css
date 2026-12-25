@@ -256,7 +256,8 @@
   animation: md-glow 1.8s ease-in-out infinite;
 }
 .md-rung.is-current .md-no { color: var(--gold-hi); }
-.md-rung.is-locked { opacity: 0.55; }
+.md-rung.is-locked { background: none; box-shadow: none; }
+.md-rung.is-locked .md-meta, .md-rung.is-locked .md-ep { color: var(--dim); }
 .md-rung.is-locked .md-face { filter: grayscale(1) brightness(0.6); }
 .md-rung.is-locked .md-nm { color: var(--dim); }
 
@@ -408,7 +409,7 @@
   .md-rung { gap: 8px; padding-right: 8px; }
   .md-no { font-size: 18px; }
   .md-stamp { font-size: 12px; padding: 4px 7px; border-width: 2px; }
-  .md-tag { font-size: 10px; padding: 2px 6px; }
+  .md-tag { padding: 2px 6px; }
   .md-meta { font-size: 11px; }
   .md-ep { font-size: 12px; }
   .md-foot { padding-top: 8px; }
@@ -424,19 +425,23 @@
 /* short screens (landscape phones): a one-line header, a slim footer and smaller rung text, so the tower still fits */
 @media (max-height: 500px) {
   .md-hdr { gap: 10px; padding: 2px 0 4px; }
+  .md-end { min-height: 34px; }
   .md-back { min-height: 34px; min-width: 72px; padding: 4px 12px; font-size: 16px; }
   .md-title { display: flex; align-items: baseline; gap: 10px; }
   .md-hdr h2 { font-size: 20px; }
   .md-sub { margin-top: 0; font-size: 12px; }
   .md-foot { padding: 4px 0 0; }
+  .md-next .md-face { width: 64px; }
+  .md-num { font-size: 40px; }
+  .md-panel { padding: 10px 14px; }
   .md-foot .md-go { min-height: 36px; padding: 4px 14px; font-size: 16px; }
   .md-ladder .md-info { gap: 0; }
   .md-ladder .md-nm { line-height: 1.15; }
   .md-ladder .md-meta { font-size: 11px; line-height: 1.2; }
   .md-ladder .md-rung { gap: 8px; padding-top: 0; padding-bottom: 0; }
-  .md-ladder .md-boss { font-size: 9px; line-height: 1.6; padding: 0 6px; }
+  .md-ladder .md-boss { line-height: 1.25; padding: 0 6px; }
   .md-ladder .md-stamp { font-size: 12px; padding: 3px 7px; border-width: 2px; }
-  .md-ladder .md-tag { font-size: 10px; padding: 1px 7px; }
+  .md-ladder .md-tag { padding: 1px 7px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

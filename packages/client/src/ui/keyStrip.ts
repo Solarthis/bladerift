@@ -10,7 +10,7 @@ const SEEN = 'bladerift.hint.keys.v1';
 const MATCHES = 3;
 
 /** The fight's actions as every screen names them, with their place in the key map. */
-const ACTIONS: [string, keyof KeyMap][] = [
+export const FIGHT_ACTIONS: [string, keyof KeyMap][] = [
   ['Light', 'a'], ['Heavy', 'b'], ['Skill', 'skill'], ['Jump', 'jump'], ['Dodge', 'roll'], ['Block', 'block'], ['Stance', 'stance'],
   ['Heal', 'heal'], ['Rift Art', 'special'],
 ];
@@ -44,8 +44,8 @@ export function mountKeyStrip(hud: HTMLElement): () => void {
     const col = /054c|sony|dual/i.test(connectedPads()[0]?.id ?? '') ? 2 : 1;
     const item = (key: string, name: string) => `<span><kbd>${esc(key)}</kbd>${name}</span>`;
     el.innerHTML = onPad
-      ? ACTIONS.map(([name]) => item(PAD_LABELS.find((p) => p[0] === name)![col], name)).join('')
-      : item(`${keys.left.split(' / ')[0]} ${keys.right.split(' / ')[0]}`, 'Move') + ACTIONS.map(([name, a]) => item(keys[a].split(' / ')[0], name)).join('');
+      ? FIGHT_ACTIONS.map(([name]) => item(PAD_LABELS.find((p) => p[0] === name)![col], name)).join('')
+      : item(`${keys.left.split(' / ')[0]} ${keys.right.split(' / ')[0]}`, 'Move') + FIGHT_ACTIONS.map(([name, a]) => item(keys[a].split(' / ')[0], name)).join('');
   };
   draw(document.body.classList.contains('pad-nav') && connectedPads().length > 0);
   const offPad = onPadPress(() => draw(true));
