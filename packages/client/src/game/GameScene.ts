@@ -5,19 +5,22 @@ import {
 import type { NetGame, ViewFighter } from '../net/NetGame';
 import type { Session } from '../net/Session';
 import { touchLeftHanded, type InputSource } from '../input/Controls';
-import { bakeFrames, FighterCanvas, fighterLut, FxModule, FxSprite, paintLive, PIX, Pose, prewarmEffects } from '../render/pixel';
+import { bakeInMatch, FighterCanvas, fighterLut, FxModule, FxSprite, paintLive, PIX, Pose, prewarmEffects, trimBakes } from '../render/pixel';
 import { poseFor } from '../render/poses';
 import { warmFighter } from '../render/warm';
-import { heroHasSprites, heroSpritesReady, loadHeroSprites, spritesPending, SpriteFighterView } from '../render/spriteFighter';
+import { heroHasSprites, heroSpritesReady, loadHeroSprites, releaseHeroes, spritesPending, SpriteFighterView } from '../render/spriteFighter';
+import { MATCH_EFFECTS } from '../render/prebake';
 import { arcFor, ArcShape, energyForMove, FX, heroEnergy, HeroEnergy, PAL, shadeColor, swingFx, whiten } from '../render/fxmap';
 import { DODGE_SOUNDS, sfx, SKILL_SOUNDS } from '../audio/Sfx';
 import { samples } from '../audio/Samples';
 import { music } from '../audio/Music';
 import { announcer } from '../audio/Announcer';
-import { prefs } from '../ui/prefs';
+import { buzz, prefs } from '../ui/prefs';
 import { buildArena, type ArenaView } from '../render/arena';
+import { queueArena, releaseArenas } from '../render/arenaArt';
+import { festive, loadSeason } from '../season/season';
 import { StageLights, type LitBody } from '../render/lighting';
-import { colorOf, accentOf } from '../ui/colors';
+import { colorOf, accentOf, css, nameColor } from '../ui/colors';
 import { koCinematic, playSuperCinematic, superConnect } from './cinematic';
 import { destroyKoSequence, playKoSequence, playRoundWinner, type KoHandle } from './koSequence';
 import { FightCamera } from './camera';
@@ -297,8 +300,8 @@ const ART_FLASH: Record<number, number> = {
   [ArtId.NightHunt]: 0xb080ff,
 };
 
-/** Relic weapons of Vault of Ages: the BootScene's art, plus the ones this scene loads. */
-const WEAPON_SPRITES = ['w-sword', 'w-scythe', 'w-lance', 'w-hammer', 'w-dagger'];
+/** Bombs and traps. */
+const ITEM_SPRITES = ['s-bomb', 's-trap', 's-trap-shut'];
 /** Gilgamesh's treasures (the Gate, Gate Shot, Vault of Ages): painted gold and silver, horizontal, point to the right. */
 const RELIC_SPRITES = ['r-gold-sword', 'r-silver-sword', 'r-gold-spear', 'r-silver-axe', 'r-gold-halberd', 'r-silver-greatsword', 'r-gold-shortsword', 'r-silver-glaive'];
 
@@ -372,6 +375,8 @@ interface FighterView {
   createdAt?: number;
   /** Scene clock before which a failed atlas download is not asked for again. */
   retryAt?: number;
+  /** The rig stands in for sprites that would not come: it stays until they do. */
+  standIn?: boolean;
   /** The colour of this fighter's latest blow and when it was thrown (its victim flashes in it). */
   blowColor?: number;
   blowAt?: number;
@@ -580,6 +585,10 @@ export class GameScene extends Phaser.Scene {
   private roundHurt = new Map<number, number>();
   /** The phase last seen, so each round is announced once, as its intro begins. */
   private lastPhase: string | null = null;
+  /** This match's stage is loaded and built (App clears it when it asks for a new match). */
+  ready = false;
+  /** The VS card, or the wait for the fighters, is over this stage (App): its frames have time to bake effects. */
+  covered = false;
 
   constructor() {
     super('game');
@@ -615,11 +624,24 @@ export class GameScene extends Phaser.Scene {
     this.koSpot = null;
     this.roundHurt.clear();
     this.lastPhase = null;
+    this.introAt = null;
+    // the last match's scene is gone: what only it used leaves the GPU
+    trimBakes(this.textures, MATCH_EFFECTS);
+    releaseArenas(this.textures, (this.game0?.arena ?? ARENAS[0]).theme);
+    releaseHeroes(this.textures, [...this.primary.roster.values()].map((r) => r.load.hero).concat((this.game0?.fighters(performance.now()) ?? []).map((f) => f.hero)));
+  }
+
+  /** The match goes on after a hold: no ticks are owed for the time it waited. */
+  resync() {
+    this.acc = 0;
   }
 
   preload() {
-    // the relic weapons of Vault of Ages (BootScene loads the rest)
-    for (const k of [...WEAPON_SPRITES, ...RELIC_SPRITES]) if (!this.textures.exists(k)) this.load.image(k, `assets/art/${k}.png`);
+    // this match's arena, the thrown items and the relics of Vault of Ages
+    queueArena(this, (this.game0?.arena ?? ARENAS[0]).theme);
+    // (usually here since the title; not for a guest who came in by a link)
+    if (festive()) void loadSeason();
+    for (const k of [...ITEM_SPRITES, ...RELIC_SPRITES]) if (!this.textures.exists(k)) this.load.image(k, `assets/art/${k}.png`);
   }
 
   private get game0(): NetGame | null {
@@ -640,12 +662,8 @@ export class GameScene extends Phaser.Scene {
     this.arenaCull = arenaCullables(this, before);
     this.stage = new StageLights(this, this.arenaView.ambient, this.arenaView.lights);
     this.stage.shapes = this.arenaView.shapes;
-    // the hits and swings of every weapon, baked in the background from the start of the match
-    prewarmEffects(this, [
-      [FX.hitSpark, {}], [FX.critHit, {}], [FX.bluntHit, {}], [FX.parry, {}], [FX.shieldBlock, {}], [FX.heavyLanding, {}], [FX.heal, {}], [FX.poof, {}],
-      [FX.swordSlash, {}], [FX.doubleSlash, {}], [FX.spinSlash, {}], [FX.scytheReap, {}], [FX.thrust, {}], [FX.spearSweep, {}], [FX.claw, { palette: PAL.cyan }],
-      [FX.daggerFlurry, {}], [FX.heavyCleave, {}],
-    ]);
+    // the effects nearly every match shows, baked in the background (usually done already, on the menus)
+    prewarmEffects(this, MATCH_EFFECTS);
     this.camX = arena.w / 2;
     this.camY = arena.floor - 200;
     this.vecB = this.add.graphics().setDepth(9);
@@ -656,6 +674,7 @@ export class GameScene extends Phaser.Scene {
     this.addG = this.add.graphics().setDepth(27).setBlendMode(Phaser.BlendModes.ADD);
     this.shadowG = this.add.graphics().setDepth(7.5);
     this.events.once('shutdown', () => this.teardown());
+    this.ready = true;
     if (import.meta.env.DEV) (globalThis as unknown as { __gameScene: GameScene }).__gameScene = this; // (dev tooling: frame capture)
   }
 
@@ -766,7 +785,7 @@ export class GameScene extends Phaser.Scene {
     bodies.length = 0;
     for (const v of shown) if (!(v.veil && !v.self)) bodies.push({ x: v.x, y: v.y, k: v.act === Act.KO ? 0.6 : 1 });
     this.stage?.update(rdt, bodies, this.floor);
-    bakeFrames(3);
+    bakeInMatch(this.covered ? 14 : 3);
   }
 
   /**
@@ -912,7 +931,7 @@ export class GameScene extends Phaser.Scene {
     else warmFighter(v.hero, v.weapons, v.skill);
     const img = this.add.image(v.x, v.y, canvas.key).setOrigin(canvas.originX, canvas.originY).setScale(canvas.worldScale).setDepth(10);
     const tag = this.add
-      .text(v.x, v.y - 70, r?.name ?? '', { fontFamily: 'Lilita One, sans-serif', fontSize: '12px', color: '#' + color.toString(16).padStart(6, '0'), stroke: '#0b0814', strokeThickness: 3 })
+      .text(v.x, v.y - 70, r?.name ?? '', { fontFamily: 'Lilita One, sans-serif', fontSize: '12px', color: css(nameColor(color)), stroke: '#0b0814', strokeThickness: 3 })
       .setOrigin(0.5, 1)
       .setDepth(30);
     fv = {
@@ -1047,7 +1066,8 @@ export class GameScene extends Phaser.Scene {
         fv.retryAt = this.clock + 2;
         void loadHeroSprites(this, v.hero);
       }
-      fv.rigImg.setVisible(!sprites || (!spritesPending(v.hero) && since > 1) || since > 12);
+      fv.standIn ||= !sprites || (!spritesPending(v.hero) && since > 1) || since > 12;
+      fv.rigImg.setVisible(fv.standIn);
     }
     if (fv.sprite) {
       // the round intro: each fighter plays its entrance while the round is being announced
@@ -1660,11 +1680,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * A layered hit spark at the contact point: a white core flash (two frames), a jagged starburst in the attacker's spark
-   * colour, directional streaks along the blow, and particles. `str` scales it (light ~0.8, heavy ~1.5); heavies and crits
-   * add a long white streak through the victim and an X slash. None of it freezes in hit-stop.
-   */
-  /**
    * The hit spark, drawn like a fighting game's (MUGEN reference, docs/feel/mugen-reference.md): an OPAQUE starburst in
    * the attacker's colour with a dark rim and a white-hot core, about half a body across (bigger for heavier blows),
    * that grows in two frames, holds through the whole hit-stop and breaks up as it ends. Its jagged rays are redrawn
@@ -2003,7 +2018,7 @@ export class GameScene extends Phaser.Scene {
           const wShake = wdef ? Math.max(...wdef.combo.map((m) => m.shake ?? 0)) : 0;
           this.shake(Phaser.Math.Clamp(0.2 + e.amt / 300 + wShake * 0.3, 0.25, 0.85), e.crit ? 0.2 : 0);
           sfx.play(heavy ? 'impact' : 'hit', { x: e.x, y: e.y, pitch: e.crit ? 1.2 : 1 });
-          if (isLocal(e.v)) navigator.vibrate?.(e.amt > 120 ? 40 : 18);
+          if (isLocal(e.v)) buzz(e.amt > 120 ? 40 : 18);
         }
         const fv = this.views.get(e.v);
         if (fv && !burn) {
@@ -3361,7 +3376,7 @@ export class GameScene extends Phaser.Scene {
       const k = vw / css; // game pixels per CSS pixel
       // left-handed: the stick is on the right and the buttons on the left, so the insets swap sides
       const lefty = touchLeftHanded();
-      const clusterIn = cluster && cluster.width > 0 ? (lefty ? Math.max(0, cluster.right) : Math.max(0, css - cluster.left)) * k * 0.7 : 0;
+      const clusterIn = cluster && cluster.width > 0 ? (lefty ? Math.max(0, cluster.right) : Math.max(0, css - cluster.left)) * k : 0;
       const stickIn = stick && stick.width > 0 && clusterIn ? (lefty ? Math.max(0, css - stick.left) : Math.max(0, stick.right)) * k * 0.45 : 0;
       this.insets.left = lefty ? clusterIn : stickIn;
       this.insets.right = lefty ? stickIn : clusterIn;

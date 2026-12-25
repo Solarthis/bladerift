@@ -2,9 +2,9 @@
 
   python tools/arena/install.py
 
-Writes packages/client/public/assets/art/wall-<theme>.jpg (back wall) and floor-<theme>.jpg (seamless floor), and
-packages/client/src/render/arenaLights.json: per theme, the lamps painted on the wall (normalised position, size, colour),
-found as the bright, saturated blobs of the picture. The game turns each into a light (render/lighting.ts).
+Writes packages/client/public/assets/art/wall-<theme>.jpg (back wall), wall-<theme>-s.jpg (the lobby's card) and
+floor-<theme>.jpg (seamless floor), and packages/client/src/render/arenaLights.json: per theme, the lamps painted on the
+wall (normalised position, size, colour), found as the bright, saturated blobs of the picture. The game turns each into a light (render/lighting.ts).
 """
 import json
 import os
@@ -78,6 +78,7 @@ def main():
         # the wall stands far back (about 500 screen pixels a copy), so a smaller picture is sharper (no shimmer) and lighter
         wall = wall.resize((1024, round(wall.height * 1024 / wall.width)), Image.LANCZOS)
         wall.save(os.path.join(OUT, f'wall-{t}.jpg'), quality=86, optimize=True, progressive=True)
+        wall.resize((256, round(wall.height / 4)), Image.LANCZOS).save(os.path.join(OUT, f'wall-{t}-s.jpg'), quality=80, optimize=True)
         floor = Image.open(f).convert('RGB')
         # resized on a 3x3 tiling and cut from the middle, so the edges still meet seamlessly
         n = floor.width

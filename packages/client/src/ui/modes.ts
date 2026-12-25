@@ -1,14 +1,16 @@
 /**
  * Game modes beyond the duel: the Arcade ladder (seven fights up a tower, three continues) and Survival (endless wins,
  * health carried over). The run logic is plain state; the screens render into a host element and call back into the
- * app. Runs are seeded, so a ladder can be rebuilt from its seed. The sim never sees a run: the lead passes each
+ * app. Runs are seeded, so a ladder can be rebuilt from its seed: save() and restore() put a run down and pick it up
+ * again (runStore.ts). The sim never sees a run: the lead passes each
  * fight's arena and bot level into the match settings, and a survival fight's starting health as `startHp`.
  */
 import { ARENAS, BotDifficulty, getArena, HEROES, heroOf } from '@bladerift/shared';
+import type { RunDifficulty, SavedArcade, SavedSurvival } from './runStore';
 import { recordArcade, recordSurvival } from './stats';
 import './modes.css';
 
-export type RunDifficulty = 'easy' | 'normal' | 'hard';
+export type { RunDifficulty };
 
 /** One opponent on a ladder or in survival. */
 export interface Opponent {
@@ -79,10 +81,10 @@ export class ArcadeRun {
   private idx = 0;
   private left = ARCADE_CONTINUES;
   private status: 'playing' | 'lost' | 'cleared' = 'playing';
-  private saved = false;
+  private recorded = false;
 
   /** @param playerHero the player's hero id (excluded from the ladder) @param seed draws the heroes and arenas */
-  constructor(readonly playerHero: number, readonly difficulty: RunDifficulty, seed: number) {
+  constructor(readonly playerHero: number, readonly difficulty: RunDifficulty, private readonly seed: number) {
     const rand = rng(seed);
     const boss = playerHero === BOSS_ID ? BOSS_ALT_ID : BOSS_ID;
     const pool = HEROES.map((h) => h.id).filter((id) => id !== playerHero && id !== boss);
@@ -102,6 +104,24 @@ export class ArcadeRun {
         boss: last,
       };
     });
+  }
+
+  /** The run as it is put down between two fights. */
+  save(): SavedArcade {
+    return { hero: this.playerHero, difficulty: this.difficulty, seed: this.seed, stage: this.idx + 1, continues: this.left, status: this.status === 'lost' ? 'lost' : 'playing' };
+  }
+
+  static restore(s: SavedArcade): ArcadeRun {
+    const run = new ArcadeRun(s.hero, s.difficulty, s.seed);
+    run.idx = s.stage - 1;
+    run.left = s.continues;
+    run.status = s.status;
+    return run;
+  }
+
+  /** No fight of it has been fought yet. */
+  get fresh(): boolean {
+    return this.idx === 0 && this.left === ARCADE_CONTINUES && this.status === 'playing';
   }
 
   /** The current stage (1-based). Once the run has ended, the stage it ended on. */
@@ -158,8 +178,9 @@ export class ArcadeRun {
     return this.status === 'cleared';
   }
 
-  /** Leave the run: an unfinished run counts as lost on its current stage. Records the result once. */
+  /** End the run: an unfinished one counts as lost on its current stage. Records the result once, and nothing of a fresh run. */
   quit(): void {
+    if (this.fresh) return;
     if (this.status !== 'cleared') {
       this.status = 'lost';
       this.left = 0;
@@ -168,8 +189,8 @@ export class ArcadeRun {
   }
 
   private settle(): void {
-    if (!this.done() || this.saved) return;
-    this.saved = true;
+    if (!this.done() || this.recorded) return;
+    this.recorded = true;
     recordArcade(this.playerHero, this.status === 'cleared', this.idx + 1);
   }
 }
@@ -187,12 +208,32 @@ export class SurvivalRun {
   private readonly rand: () => number;
   private opp: Opponent;
   private status: 'playing' | 'over' = 'playing';
-  private saved = false;
+  private recorded = false;
 
   /** @param playerHero the player's hero id (never drawn as an opponent) @param seed draws the opponents */
   constructor(readonly playerHero: number, seed: number) {
     this.rand = rng(seed);
     this.opp = this.draw(null);
+  }
+
+  /** The run as it is put down between two fights. */
+  save(): SavedSurvival {
+    const { heroId, botLevel, arenaId } = this.opp;
+    return { hero: this.playerHero, wins: this.wins, startHp: this.startHp, next: { heroId, botLevel, arenaId } };
+  }
+
+  /** The next fight is the one that was waiting; those after it are drawn from a new seed. */
+  static restore(s: SavedSurvival, seed: number): SurvivalRun {
+    const run = new SurvivalRun(s.hero, seed);
+    run.wins = s.wins;
+    run.startHp = s.startHp;
+    run.opp = { ...s.next, boss: false };
+    return run;
+  }
+
+  /** No fight of it has been fought yet. */
+  get fresh(): boolean {
+    return this.wins === 0 && this.status === 'playing';
   }
 
   /** The fight that is next (or running). */
@@ -208,7 +249,7 @@ export class SurvivalRun {
     if (this.status !== 'playing') return;
     if (!win) {
       this.status = 'over';
-      this.save();
+      this.settle();
       return;
     }
     this.wins++;
@@ -221,10 +262,11 @@ export class SurvivalRun {
     return this.status === 'over';
   }
 
-  /** Leave the run. Records the streak once. */
+  /** End the run. Records the streak once, and nothing of a fresh run. */
   quit(): void {
+    if (this.fresh) return;
     this.status = 'over';
-    this.save();
+    this.settle();
   }
 
   private draw(prev: Opponent | null): Opponent {
@@ -239,9 +281,9 @@ export class SurvivalRun {
     };
   }
 
-  private save(): void {
-    if (this.saved) return;
-    this.saved = true;
+  private settle(): void {
+    if (this.recorded) return;
+    this.recorded = true;
     recordSurvival(this.playerHero, this.wins);
   }
 }
@@ -258,8 +300,26 @@ export function survivalSummary(run: SurvivalRun): string[] {
   return [`Streak: ${run.wins} ${run.wins === 1 ? 'win' : 'wins'}`, `Health going into the last fight: ${Math.round(run.startHp * 100)}%`];
 }
 
-/** The ladder screen: a tower of opponent tiles, boss on top, the current stage highlighted. Quit calls run.quit(). */
-export function renderLadder(root: HTMLElement, run: ArcadeRun, onFight: (stage: ArcadeStage) => void, onQuit: () => void): void {
+/** What a run screen's buttons do: the next fight; back to the menu, the run kept; the run ended for good. */
+export interface RunActions<F> {
+  fight: (f: F) => void;
+  back: () => void;
+  end: () => void;
+}
+
+/** A run screen's header: Back, the title, and (once a fight has been fought) a quiet End run. */
+const runHeader = (title: string, sub: string, run: { fresh: boolean }, tool = '') => `<header class="md-hdr">
+        <button class="md-back" data-act="back" type="button">Back</button>
+        <div class="md-title"><h2>${title}</h2><span class="md-sub">${esc(sub)}</span></div>
+        ${tool}${run.fresh ? '' : '<button class="md-end" data-act="end" type="button">End run</button>'}
+      </header>`;
+
+function bindRun(root: HTMLElement, on: Record<'fight' | 'back' | 'end', () => void>) {
+  for (const a of ['fight', 'back', 'end'] as const) root.querySelector(`[data-act="${a}"]`)?.addEventListener('click', on[a]);
+}
+
+/** The ladder screen: a tower of opponent tiles, boss on top, the current stage highlighted. */
+export function renderLadder(root: HTMLElement, run: ArcadeRun, on: RunActions<ArcadeStage>): void {
   const cur = run.current();
   const over = run.done();
   const cleared = run.cleared();
@@ -295,29 +355,24 @@ export function renderLadder(root: HTMLElement, run: ArcadeRun, onFight: (stage:
     .join('');
 
   let action = '';
-  if (run.canContinue()) action = `<button class="big md-go" data-act="fight" type="button">Continue (${run.continues} left)</button>`;
-  else if (!over) action = `<button class="big md-go" data-act="fight" type="button">Fight stage ${cur.stage}</button>`;
-  const sub = `${cap(run.difficulty)} · Stage ${cur.stage} of ${cur.total} · ${run.continues} ${run.continues === 1 ? 'continue' : 'continues'}`;
+  if (run.canContinue()) action = `<button class="big primary md-go" data-act="fight" type="button">Continue (${run.continues} left)</button>`;
+  else if (!over) action = `<button class="big primary md-go" data-act="fight" type="button">Fight stage ${cur.stage}</button>`;
+  const sub = `${heroOf(run.playerHero).name} · ${cap(run.difficulty)} · Stage ${cur.stage} of ${cur.total} · ${run.continues} ${run.continues === 1 ? 'continue' : 'continues'}`;
 
   root.innerHTML = `<div class="screen modes-screen md-ladder">
     <div class="md-wrap">
-      <header class="md-hdr">
-        <button class="md-back" data-act="quit" type="button">Quit</button>
-        <div class="md-title"><h2>Arcade ladder</h2><span class="md-sub">${esc(sub)}</span></div>
-        <button class="md-peek" data-act="top" type="button" hidden>Boss ▲</button>
-      </header>
+      ${runHeader('Arcade ladder', sub, run, '<button class="md-peek" data-act="top" type="button" hidden>Boss ▲</button>')}
       <ol class="md-tower" aria-label="Opponents, boss at the top">${rungs}</ol>
       <footer class="md-foot">${action}</footer>
     </div>
   </div>`;
 
-  root.querySelector<HTMLButtonElement>('[data-act="quit"]')?.addEventListener('click', () => {
-    run.quit();
-    onQuit();
-  });
-  root.querySelector<HTMLButtonElement>('[data-act="fight"]')?.addEventListener('click', () => {
-    run.continueRun(); // a no-op unless the run is lost with continues left
-    onFight(run.current());
+  bindRun(root, {
+    ...on,
+    fight: () => {
+      run.continueRun(); // a no-op unless the run is lost with continues left
+      on.fight(run.current());
+    },
   });
 
   // A tower that fits the screen does not scroll (the CSS sizes the rungs to the screen height). A taller one scrolls
@@ -357,17 +412,14 @@ export function renderLadder(root: HTMLElement, run: ArcadeRun, onFight: (stage:
   }
 }
 
-/** Survival between fights: the streak, the health going in, the next opponent. Quit calls run.quit(). */
-export function renderSurvival(root: HTMLElement, run: SurvivalRun, onFight: (fight: SurvivalFight) => void, onQuit: () => void): void {
+/** Survival between fights: the streak, the health going in, the next opponent. */
+export function renderSurvival(root: HTMLElement, run: SurvivalRun, on: RunActions<SurvivalFight>): void {
   const f = run.current();
   const hero = heroOf(f.heroId);
   const hp = Math.round(f.startHp * 100);
   root.innerHTML = `<div class="screen modes-screen md-survival">
     <div class="md-wrap">
-      <header class="md-hdr">
-        <button class="md-back" data-act="quit" type="button">Quit</button>
-        <div class="md-title"><h2>Survival</h2><span class="md-sub">Fight ${f.fight} · ${esc(cap(f.botLevel))} bot</span></div>
-      </header>
+      ${runHeader('Survival', `${heroOf(run.playerHero).name} · Fight ${f.fight} · ${cap(f.botLevel)} bot`, run)}
       <div class="md-body">
         <section class="md-panel md-streak">
           <span class="md-num">${f.wins}</span>
@@ -388,15 +440,11 @@ export function renderSurvival(root: HTMLElement, run: SurvivalRun, onFight: (fi
           </div>
         </section>
       </div>
-      <footer class="md-foot"><button class="big md-go" data-act="fight" type="button">Fight</button></footer>
+      <footer class="md-foot"><button class="big primary md-go" data-act="fight" type="button">Fight</button></footer>
     </div>
   </div>`;
 
-  root.querySelector<HTMLButtonElement>('[data-act="quit"]')?.addEventListener('click', () => {
-    run.quit();
-    onQuit();
-  });
-  root.querySelector<HTMLButtonElement>('[data-act="fight"]')?.addEventListener('click', () => onFight(run.current()));
+  bindRun(root, { ...on, fight: () => on.fight(run.current()) });
 }
 
 /**
@@ -415,7 +463,7 @@ export function renderRunOver(
       <ul class="md-over-stats">${opts.stats.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
       ${opts.note ? `<p class="md-note">${esc(opts.note)}</p>` : ''}
       <div class="md-over-btns">
-        <button class="big" data-act="retry" type="button">${esc(opts.retryLabel ?? 'Play again')}</button>
+        <button class="big primary" data-act="retry" type="button">${esc(opts.retryLabel ?? 'Play again')}</button>
         <button class="big" data-act="menu" type="button">Main menu</button>
       </div>
     </div>

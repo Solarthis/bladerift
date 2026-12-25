@@ -33,6 +33,8 @@ export interface HeroSelectOpts {
   onColor: (i: number) => void;
   /** The name changed (trimmed to 16 characters; blank names are not reported). */
   onName: (s: string) => void;
+  /** Move list: the panel for the cursor's hero opens over this screen. */
+  onMoves: (id: number) => void;
   /** Back or Done: the screen is finished. */
   onDone: () => void;
   /** The cursor moved to another hero by hover, keyboard or gamepad: the hook for the cursor sound. */
@@ -177,6 +179,7 @@ export function mountHeroSelect(root: HTMLElement, opts: HeroSelectOpts): { dest
       <button class="hsel-back" data-act="done" aria-label="Back">‹</button>
       <h2>Choose your hero</h2>
       <span class="hsel-grow"></span>
+      <button class="hsel-moves" type="button">Move list</button>
       <input id="fname" class="hsel-name" maxlength="16" value="${esc(opts.name)}" placeholder="Name" aria-label="Name">
       <button class="primary hsel-done" data-act="done">Done</button>
     </header>
@@ -230,10 +233,17 @@ export function mountHeroSelect(root: HTMLElement, opts: HeroSelectOpts): { dest
 
   wrap.querySelectorAll<HTMLElement>('[data-act="done"]').forEach((el) => el.addEventListener('click', () => opts.onDone()));
 
+  // (the hero on the stage; a mouse has left the faces by now, so there the picked one)
+  wrap.querySelector<HTMLElement>('.hsel-moves')!.addEventListener('click', () => opts.onMoves(cursor));
+  /** The move list is up over this screen: its keys and pad presses are its own. */
+  const covered = () => !!document.querySelector('.ml-overlay');
+
   const paintSwatches = () =>
     swatches.forEach((el, i) => {
       el.classList.toggle('on', i === color);
       el.setAttribute('aria-pressed', String(i === color));
+      // (a phone shows the colours in one row that scrolls)
+      if (i === color) el.parentElement!.scrollLeft = el.offsetLeft - el.parentElement!.clientWidth / 2 + el.offsetWidth / 2;
     });
 
   /** The stage (portrait, live sprite, plate) and the info panel show the cursor's hero. */
@@ -291,7 +301,7 @@ export function mountHeroSelect(root: HTMLElement, opts: HeroSelectOpts): { dest
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || covered()) return;
     const t = e.target;
     if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) {
       // typing: Enter or Escape leaves the field, the arrows edit it
@@ -361,6 +371,10 @@ export function mountHeroSelect(root: HTMLElement, opts: HeroSelectOpts): { dest
       b: btn(1),
       start: btn(9),
     };
+    if (covered()) {
+      primed = false;
+      return;
+    }
     if (!primed) {
       primed = true;
       for (const k of Object.keys(input)) seen[k] = input[k];

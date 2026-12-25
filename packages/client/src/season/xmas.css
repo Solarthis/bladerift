@@ -1,0 +1,22 @@
+/* The Christmas theme (season/xmas.ts), a chunk of its own. Everything here is paint: nothing takes a tap. */
+.x-garland, .x-snow, .x-caps, .x-santa, .x-gift, .x-sky { position: absolute; pointer-events: none; }
+.x-garland { top: 0; left: 0; z-index: 1; }
+.x-snow { inset: 0; width: 100%; height: 100%; }
+.x-garland, .x-snow, .x-caps { animation: x-in 0.5s ease-out; }
+@keyframes x-in { from { opacity: 0; } }
+
+/* Santa: the page moves the box, the sheet inside steps through its four gallop frames */
+.x-santa { top: 0; left: 0; }
+.x-team { position: absolute; inset: 0; overflow: hidden; }
+.x-team canvas { display: block; animation: x-gallop 0.36s steps(4) infinite; }
+.x-santa.still canvas { animation: none; }
+@keyframes x-gallop { to { transform: translateY(-100%); } }
+
+/* snow and Santa: over the picture and under the heroes on the title; after a win, over the backdrop and behind the cards */
+.x-sky { inset: 0; overflow: hidden; }
+.x-win { isolation: isolate; }
+.x-win .x-sky { z-index: -1; }
+/* a short screen: the logo steps down, clear of the garland */
+@media (max-height: 480px) and (min-height: 351px) { .x-title .title-wrap { padding-top: 14px; } }
+/* the two corner links sit on the garland: a darker glass keeps them readable */
+.x-title .arcade-back, .x-title .update-btn:not(.ready) { background: rgba(18, 12, 28, 0.72); }

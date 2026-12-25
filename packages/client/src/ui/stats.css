@@ -1,5 +1,5 @@
-/* Records screen (ui/stats.ts). Uses the global tokens from styles.css. Phones stack each hero row into a card; from
-   760px the rows become one aligned grid with a header line. */
+/* Records screen (ui/stats.ts). Uses the global tokens from styles.css. Under 900px each hero played is a card, two to
+   a row where they fit, and the others are one line; above it the rows are one aligned grid with a header line. */
 
 .rs-screen { align-items: center; }
 .rs-wrap {
@@ -84,7 +84,7 @@
 .rs-table { overflow: hidden; display: flex; flex-direction: column; }
 .rs-head,
 .rs-row {
-  --rs-cols: 52px minmax(0, 1.5fr) minmax(64px, 0.8fr) minmax(110px, 1.3fr) minmax(100px, 1fr) minmax(56px, 0.6fr) minmax(56px, 0.6fr) minmax(56px, 0.6fr) minmax(56px, 0.6fr) minmax(56px, 0.6fr);
+  --rs-cols: 52px minmax(0, 1.5fr) minmax(64px, 0.8fr) minmax(110px, 1.2fr) minmax(136px, 1.1fr) minmax(56px, 0.6fr) minmax(56px, 0.6fr) minmax(56px, 0.6fr) minmax(56px, 0.6fr) minmax(56px, 0.6fr);
 }
 .rs-head {
   display: none;
@@ -118,7 +118,8 @@
 }
 .rs-row + .rs-row { border-top: 1px solid var(--line); }
 .rs-row:nth-child(even) { background: rgba(255, 255, 255, 0.025); }
-.rs-row.is-idle { opacity: 0.55; }
+.rs-row.is-idle .rs-face { filter: grayscale(1) brightness(0.6); }
+.rs-row.is-idle b { color: var(--dim); }
 
 .rs-face {
   flex: none;
@@ -167,7 +168,7 @@
   min-width: 0;
 }
 .rs-c > small {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.5px;
   text-transform: uppercase;
@@ -241,7 +242,8 @@
 .rs-stars i.on { background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); }
 
 /* wide screens: one aligned grid with the header line */
-@media (min-width: 760px) {
+@media (min-width: 900px) {
+  .rs-unplayed { display: none; }
   .rs-head,
   .rs-row {
     display: grid;
@@ -267,6 +269,14 @@
   .rs-cmb,
   .rs-time { flex: none; }
   .rs-who b { font-size: 16px; }
+}
+
+/* small screens: cards for the heroes played */
+@media (max-width: 899px) {
+  .rs-table { background: none; border: 0; box-shadow: none; overflow: visible; }
+  .rs-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px; overflow: visible; }
+  .rs-row { align-content: flex-start; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+  .rs-row.is-idle, .rs-rnd, .rs-perf, .rs-cmb, .rs-time, .rs-legend { display: none; }
 }
 
 @media (max-width: 380px) {

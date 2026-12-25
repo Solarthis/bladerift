@@ -11,12 +11,14 @@ import Phaser from 'phaser';
 import type { ArenaDef } from '@bladerift/shared';
 import LIGHTS from './arenaLights.json';
 import type { LightStamp, StaticLight } from './lighting';
-import type { BuildStageFx, StageFx } from './stageFx/types';
+import type { BuildStageFx, StageCtx, StageFx } from './stageFx/types';
 import { build as buildHallFx } from './stageFx/hall';
 import { build as buildBridgeFx } from './stageFx/bridge';
 import { build as buildEmbersFx } from './stageFx/embers';
 import { build as buildCryptFx } from './stageFx/crypt';
 import { build as buildGroveFx } from './stageFx/grove';
+import { arenaTexture } from './arenaArt';
+import { arenaSeason } from '../season/season';
 import { prefs } from '../ui/prefs';
 
 /** Each theme's animated stage elements (render/stageFx), built after the wall, floor and lights. */
@@ -87,25 +89,30 @@ export interface ArenaView {
 }
 
 export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
-  const theme = a.theme;
+  // (an arena whose own wall did not download is dressed as the hall, lamps and all)
+  const theme = scene.textures.exists(`wall-${a.theme}`) ? a.theme : 'hall';
   const look = LOOK[theme] ?? LOOK.hall;
   // Settings > Graphics, read once: 'low' drops the air glows (shafts, haze) and the dust motes; the light map stays
   const low = prefs().quality === 'low';
+  // the Christmas theme, when it is on: the same pictures with garlands and snow painted in
+  const season = arenaSeason();
+  const dressed = (key: string) => season?.dressed(scene.textures, key) ?? key;
   const W = a.w;
   const D = BACK / (1 - FAR);
   const horizon = a.floor - D;
   const wallBase = a.floor - BACK;
 
   // ---- the back wall: the painting, mirrored copies either side (the joins meet seamlessly), at the floor's far parallax
-  const wallKey = scene.textures.exists(`wall-${theme}`) ? `wall-${theme}` : `bg-${theme}`;
+  const wallKey = arenaTexture(scene.textures, 'wall', theme);
   const src = scene.textures.get(wallKey).getSourceImage() as HTMLImageElement;
   // small and far back, so the whole wall shows above the fighters (windows, banners, lamps) like a room, not a backdrop
   const ws = WALL_H / src.height;
   const wallTop = wallBase + 2 - WALL_H;
   const tw = src.width * ws;
+  const frontKey = dressed(wallKey);
   for (const k of COPIES) {
     scene.add
-      .image(W / 2 + k * tw, wallBase + 2, wallKey)
+      .image(W / 2 + k * tw, wallBase + 2, frontKey)
       .setOrigin(0.5, 1)
       .setScale(ws)
       .setFlipX(k % 2 !== 0)
@@ -139,7 +146,7 @@ export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
   vault.fillRect(vx0, fadeTop - 1, vx1 - vx0, fade + 1);
 
   // ---- the floor: strips from the foot of the wall to below the view, each at its own depth
-  const fKey = scene.textures.exists(`floor-${theme}`) ? `floor-${theme}` : `p-${theme}`;
+  const fKey = dressed(arenaTexture(scene.textures, 'floor', theme));
   const ftex = scene.textures.get(fKey);
   ftex.setFilter(Phaser.Textures.FilterMode.LINEAR);
   const Kv = D / (SQUASH * TEXEL);
@@ -157,7 +164,9 @@ export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
     const yb = horizon + D * pb;
     const h = yb - ya;
     const pm = (pa + pb) / 2;
-    const s = scene.add.tileSprite(W / 2, ya, 400, Math.max(1, h + 0.6), fKey).setOrigin(0.5, 0).setDepth(-19);
+    const s = scene.add.tileSprite(W / 2, ya, 400, 1, fKey).setOrigin(0.5, 0).setDepth(-19);
+    // (its height through setSize: the constructor rounds it down, which left dark lines between the strips)
+    s.setSize(400, h + 0.6);
     // the texture's rows between this strip's two depths (texels), squeezed into its height
     const v0 = C - Kv / pa;
     const v1 = C - Kv / pb;
@@ -211,7 +220,7 @@ export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
   // the arena's side walls: tall masonry beyond the edges, standing on the floor, the inner face lit
   for (const left of [true, false]) stone(left ? -400 : W, a.floor - 1400, 400, 1400, !left, left, -1);
   // platforms: the theme's ledge strip
-  const pKey = scene.textures.exists(`p-${theme}`) ? `p-${theme}` : 'p-embers';
+  const pKey = dressed(arenaTexture(scene.textures, 'p', theme));
   const k = 0.5;
   for (const p of a.platforms) scene.add.tileSprite(p.x + p.w / 2, p.y - 2, p.w / k, (scene.textures.get(pKey).getSourceImage() as HTMLImageElement).height, pKey).setOrigin(0.5, 0).setScale(k).setDepth(-2);
   // solid blocks: carved stone pillars with a capstone strip
@@ -275,7 +284,9 @@ export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
   }
   // ---- the stage's own animated elements (render/stageFx/<theme>.ts), over the painted room, after the wall, floor and lights
   const buildFx = STAGE_FX[theme];
-  const stageFx: StageFx | null = buildFx ? buildFx({ scene, theme, W, floor: a.floor, wallBase, wallTop, FAR, tw, quality: low ? 'low' : 'high' }) : null;
+  const stage: StageCtx = { scene, theme, W, floor: a.floor, wallBase, wallTop, FAR, tw, quality: low ? 'low' : 'high' };
+  const stageFx: StageFx | null = buildFx ? buildFx(stage) : null;
+  const snow = season && !matchMedia('(prefers-reduced-motion: reduce)').matches ? season.stageSnow(stage) : null;
   // ---- drifting dust (additive, over the light map so it reads as light in the dark); none on low quality
   const beamG = scene.add.graphics().setDepth(13).setBlendMode(Phaser.BlendModes.ADD);
   const motes: { x: number; y: number; vx: number; vy: number; ph: number }[] = low
@@ -293,6 +304,7 @@ export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
       if (dead) return;
       dead = true;
       stageFx?.destroy();
+      snow?.destroy();
       beamG.destroy();
       for (const sh of shafts) {
         sh.air?.destroy();
@@ -310,6 +322,7 @@ export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
       last = now;
       t += dt;
       stageFx?.update(dt, cam);
+      snow?.update(dt, cam);
       beamG.clear();
       // projections to the screen: a point on the wall, a point on the floor at depth p, a world y
       const Wv = scene.scale.width;

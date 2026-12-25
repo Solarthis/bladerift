@@ -133,7 +133,7 @@
   animation: vss-rise 0.3s 0.4s ease-out both;
 }
 .vss-tag {
-  color: var(--vss-c);
+  color: color-mix(in srgb, var(--vss-c) 55%, var(--ink));
   font-family: 'Nunito', sans-serif;
   font-size: clamp(10px, 2.8vh, 15px);
   font-weight: 800;
@@ -146,7 +146,7 @@
 }
 .vss-hero {
   margin-top: 2px;
-  color: var(--vss-c);
+  color: color-mix(in srgb, var(--vss-c) 55%, var(--ink));
   font-family: var(--display);
   font-size: clamp(18px, 5.4vh, 50px);
   line-height: 0.98;

@@ -1,13 +1,14 @@
 import Phaser from 'phaser';
 import QRCode from 'qrcode';
 import {
-  ARENAS, BotBrain, BotDifficulty, classOf, DEFAULT_LOADOUT, FIGHTER, GameEvent, hasCrescent, heroClass, heroOf, Loadout, LobbyStateMsg, MatchEndMsg,
+  ARENAS, BotBrain, BotDifficulty, classOf, DEFAULT_LOADOUT, FIGHTER, GameEvent, getArena, hasCrescent, heroClass, HERO_COUNT, heroOf, Loadout, LobbyStateMsg, MatchEndMsg,
   HeroDef, isRanged, RIFT, Room, sanitizeLoadout, SKILLS, slotFor, weaponLookOf, WEAPONS,
 } from '@bladerift/shared';
 import { BootScene } from '../game/BootScene';
 import { GameScene, LocalPlayer } from '../game/GameScene';
-import { connectedPads, controlPrefs, GamepadSource, InputSource, isTouchDevice, keyLabels, KEY_LABEL, KeyboardSource, KeyScheme, MergedSource, PAD_LABELS, refreshControls, TouchSource } from '../input/Controls';
-import { onPadConnection, onPadPress, setPause, startPadNav } from '../input/PadNav';
+import { FramePacer, installPacer } from '../game/pacing';
+import { connectedPads, GamepadSource, InputSource, isTouchDevice, KeyboardSource, KeyScheme, MergedSource, refreshControls, TouchSource } from '../input/Controls';
+import { keepFocus, onPadConnection, onPadPress, pressBack, setPause, startPadNav } from '../input/PadNav';
 import { Profile, Session } from '../net/Session';
 import { localRoom } from '../net/transport';
 import { attachGuest, dialHost, DirectLink, directRoom, HostListener } from '../net/p2p';
@@ -18,22 +19,28 @@ import { sfx } from '../audio/Sfx';
 import { music } from '../audio/Music';
 import { announcer } from '../audio/Announcer';
 import { samples } from '../audio/Samples';
-import { applyPrefsToDocument, prefs, Prefs } from './prefs';
+import { applyPrefsToDocument, enterFullscreen, prefs, Prefs } from './prefs';
 import { Hud } from './Hud';
 import { colorOf, css } from './colors';
 import { checkForUpdate, CURRENT_RELEASE, updateReady } from '../update';
 import { crestIcon, heroArtIcon, heroStanceIcon, heroWeaponIcon, skillIcon } from './icons';
 import { startTitleShowcase } from './titleShowcase';
-import { prefetchHeroSprites } from '../render/spriteFighter';
-import { warmAllAtlases } from '../render/atlasStore';
+import { heroDrawable, prefetchHeroSprites } from '../render/spriteFighter';
+import { arenaFiles, prefetchArena } from '../render/arenaArt';
+import { startPrebake, stopPrebake } from '../render/prebake';
+import { atlasLoading, heroesOnDevice, warmDevice } from '../render/atlasStore';
 import { measureViewport, setViewport, viewH, viewW } from './viewport';
 import { mountHeroSelect } from './heroSelect';
 import { mountSettings } from './settingsScreen';
 import { showVsSplash } from './vsSplash';
 import { ArcadeRun, arcadeSummary, ArcadeStage, renderLadder, renderRunOver, renderSurvival, RunDifficulty, SurvivalFight, SurvivalRun, survivalSummary } from './modes';
-import { recordMatch, renderStats } from './stats';
+import { keepLobbyChoice, keepRun, lobbyChoices, savedRuns } from './runStore';
+import { hasPlayed, recordMatch, renderStats } from './stats';
 import { DummyMode, mountTraining, Training } from './training';
 import { showMoveList } from './moveList';
+import { mountHowto } from './howto';
+import { mountKeyStrip, wantsKeyStrip } from './keyStrip';
+import { dress, festive, loadSeason } from '../season/season';
 
 /**
  * Screens. `game` hides the menus (the match runs under #ui); `modes` is a run's own screens (the arcade ladder, the
@@ -69,13 +76,11 @@ interface TrainState {
   arena: string;
 }
 
-/** Per-match counters for the records and the training readout. */
+/** Per-match counters for the records. */
 interface MatchStat {
   startedAt: number;
   bestCombo: number;
-  liveCombo: number;
   perfects: number;
-  totalDamage: number;
   /** The local fighter has been hit since the round started (a perfect round has none). */
   tookDamage: boolean;
 }
@@ -112,16 +117,22 @@ function saveProfile(i: number, p: Profile) {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Held intro (App.holdLocal): ticks left on it (the READY call), and the match tick after which it is never held. */
+/** Held intro (App.holdLocal): ticks left on it (the READY call), and how many ticks it is held at most. */
 const INTRO_HOLD_LEFT = 40;
-const INTRO_HOLD_MAX = 1200;
+const INTRO_HOLD_MAX = 2400;
+/** Waiting for the stage and the fighters after the VS card: when to look again, say so, and give up (ms). */
+const GATE_POLL = 100;
+const GATE_NOTE = 300;
+const GATE_MAX = 30_000;
 
 export class App {
   private ui = document.getElementById('ui')!;
   private screen: Screen = 'title';
   private game: Phaser.Game | null = null;
   private booted = false;
-  /** The background download of every hero atlas has been started (once per page). */
+  /** Runs the match near 60 steps a second whatever the screen's rate (Settings: high refresh rate runs them all). */
+  private pacer = new FramePacer();
+  /** The background download of the other heroes and arenas has been started (once per page). */
   private warmed = false;
   private profiles: [Profile, Profile] = [loadProfile(0), loadProfile(1)];
   /** Which profile the fighter screen edits, and where it returns. */
@@ -141,6 +152,10 @@ export class App {
   private listener: HostListener | null = null;
   private lastEnd: MatchEndMsg | null = null;
   private onlineMsg = '';
+  /** The code last tried, kept in the field when it did not work. */
+  private typed = '';
+  /** A key of a real keyboard has been pressed on this page. */
+  private keys = false;
   private toastTimer = 0;
   /** The hero select (the fighter screen) and the settings screen, while they are shown. */
   private heroSel: { destroy(): void } | null = null;
@@ -154,25 +169,56 @@ export class App {
   /** The arcade or survival run in progress (its screens go between the fights), and which kind it is. */
   private run: ArcadeRun | SurvivalRun | null = null;
   private runKind: 'arcade' | 'survival' | null = null;
+  /** A run's fight is on and undecided: leaving it now counts as a loss. */
+  private runFight = false;
   /** The match in progress: its label on the VS card, and its counters. */
   private label = 'Practice';
-  private stat: MatchStat = { startedAt: 0, bestCombo: 0, liveCombo: 0, perfects: 0, totalDamage: 0, tookDamage: false };
+  private stat: MatchStat = { startedAt: 0, bestCombo: 0, perfects: 0, tookDamage: false };
   /** The K.O. has faded the HUD and the touch controls; the next round's intro brings them back. */
   private koHidden = false;
-  /** A local match holds still (its room skips ticks) while the leave card or the move list is open. */
+  /** A local match holds still (its room skips ticks, its frame loop sleeps) while a card is over it (see setHold). */
   private localHold = false;
-  /** The local match whose fight is on screen (loaded, VS card gone): its intro may run out (see holdLocal). */
+  /** The match has not had its first tap yet (see enterFullscreen). */
+  private askFull = false;
+  /** The pause between a match's end and its results screen. */
+  private endTimer = 0;
+  /** Counts the connection attempts, so one the player cancelled stops at its next answer (see joinOnline). */
+  private attempt = 0;
+  /** The local match whose fight is on screen (loaded, VS card gone): its intro may run out (see openFight, holdLocal). */
   private seenWorld: Room['world'] = null;
+  /** Takes the key strip away (ui/keyStrip.ts). */
+  private dropKeyStrip = () => {};
+  /** Off the title the browser's history holds one entry of ours, so its Back comes to us (see trackBack). */
+  private trail = false;
+  /** The way out on the "turn your device" cover. */
+  private readonly cover = document.querySelector<HTMLElement>('#rotate button')!;
+  /** The next popstate is ours: the title gave that entry back. */
+  private ownPop = false;
+  /** Takes the Christmas theme off the screen shown (season/season.ts). */
+  private undress = () => {};
+
+  /** An update may reload the page now: nothing is being set up, played or read that a reload would lose. */
+  get canReload() {
+    return ['title', 'settings', 'howto', 'records'].includes(this.screen) && !document.querySelector('.modal, .ml-overlay');
+  }
+
+  /** Nothing the player waits for is downloading. */
+  get settled() {
+    return this.booted && !atlasLoading() && !this.ui.querySelector('.fight-wait');
+  }
 
   start() {
     this.fit();
-    addEventListener('resize', () => this.fit());
-    window.visualViewport?.addEventListener('resize', () => this.fit());
+    addEventListener('resize', () => this.fit(true));
+    window.visualViewport?.addEventListener('resize', () => this.fit(true));
+    // the page is put away (a call, another tab): a local match waits for the player; back again, its held picture is redrawn
+    document.addEventListener('visibilitychange', () => (document.hidden ? this.pauseIfLocal() : this.redrawHeld()));
     setInterval(() => this.fit(), 1000);
-    // a newer release finished downloading: the Update buttons say so
+    // a newer release finished downloading: the Update buttons say so (the title's shows only then)
     window.addEventListener('bladerift:update-ready', () => {
       this.ui.querySelectorAll<HTMLElement>('.update-btn').forEach((b) => {
         b.classList.add('ready');
+        b.hidden = false;
         if (!b.dataset.busy) b.textContent = 'Update ready';
       });
     });
@@ -184,20 +230,41 @@ export class App {
       this.applyVolumes();
     };
     document.addEventListener('pointerdown', unlock, { capture: true });
-    document.addEventListener('keydown', unlock, { capture: true });
+    // the first tap of a match on a phone takes the whole screen (as the finger lifts: only then does the browser allow it)
+    document.addEventListener('pointerup', () => {
+      if (this.screen !== 'game' || !this.askFull) return;
+      this.askFull = false;
+      enterFullscreen();
+    }, { capture: true });
+    document.addEventListener('keydown', (e) => {
+      unlock();
+      // (a phone's on-screen keyboard names no key code)
+      if (e.isTrusted && e.code) this.keys = true;
+    }, { capture: true });
     // controllers: menus, pause, and a toast when one is plugged in or out (see PadNav)
     onPadPress(unlock);
     setPause(() => {
-      if (this.screen === 'game' && this.hud) this.confirmLeave();
+      if (this.screen === 'game' && this.hud) this.openPause();
     });
     onPadConnection((pad, on) => {
       const n = on ? connectedPads().length : 0;
       this.toast(on ? `Controller connected${n > 1 ? ` (player ${n})` : ''}` : 'Controller disconnected');
       // a local match holds still when a controller drops out, so nobody is left defenceless
-      const overlay = this.ui.querySelector('.modal, .ml-overlay');
-      if (!on && this.screen === 'game' && this.hud && this.mode !== 'online' && !overlay) this.confirmLeave();
+      if (!on) this.pauseIfLocal();
     });
     startPadNav();
+    // Escape and the browser's Back do what a controller's B does (each open panel answers its own Escape first)
+    addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && e.isTrusted && !e.defaultPrevented && this.screen !== 'fighter' && this.goBack()) e.preventDefault();
+      if (e.key === 'Tab' && !e.defaultPrevented) keepFocus(e);
+    });
+    addEventListener('popstate', () => this.onPopState());
+    // (a reload on a menu comes back to the title with our entry still there)
+    this.trail = !!history.state?.trail;
+    this.cover.addEventListener('click', () => {
+      sfx.play('uiClick');
+      void this.leaveMatch();
+    });
     sfx.volume = prefs().volume;
     this.applyVolumes();
     this.bootPhaser();
@@ -249,10 +316,18 @@ export class App {
     this.show('connecting');
   }
 
-  private fit() {
+  private fit(resized = false) {
     const v = measureViewport();
+    if (v.w !== viewW() || v.h !== viewH()) resized = true;
     setViewport(v.w, v.h, v.top);
-    document.body.classList.toggle('portrait', v.h > v.w && isTouchDevice());
+    const upright = v.h > v.w && isTouchDevice();
+    // (upright, the "turn your device" cover hides the fight)
+    if (document.body.classList.toggle('portrait', upright)) {
+      this.pauseIfLocal();
+      const label = `Leave match${this.leaveCost()}`;
+      if (this.cover.dataset.label !== label) this.cover.innerHTML = this.cover.dataset.label = label;
+    }
+    if (resized) this.redrawHeld();
   }
 
   private bootPhaser() {
@@ -266,7 +341,54 @@ export class App {
       input: { keyboard: false, gamepad: false },
       audio: { noAudio: true },
     });
-    this.game.events.once('booted', () => (this.booted = true));
+    this.pacer.full = prefs().highRefresh;
+    installPacer(this.game.loop, this.pacer);
+    this.game.events.once('booted', () => {
+      this.booted = true;
+      // (a match asked for meanwhile starts within this very frame: startGameView)
+      this.game!.events.once('postrender', () => this.screen !== 'game' && this.rest());
+    });
+  }
+
+  // ------------------------------------------------------------------ back
+
+  /** One step back: the open card or panel closes, a match opens its pause card, a menu goes where its Back button goes. */
+  private goBack(): boolean {
+    // (under the "turn your device" cover only a question asked over it is in reach)
+    if (this.screen === 'game' && document.body.classList.contains('portrait') && !this.ui.querySelector('.modal.ask')) return true;
+    if (this.screen === 'game' && this.hud && !this.ui.querySelector('.modal, .ml-overlay')) {
+      this.openPause();
+      return true;
+    }
+    return pressBack();
+  }
+
+  /** Every screen but the title keeps one history entry of ours over the page's own; the title gives it back. */
+  private trackBack() {
+    const away = this.screen !== 'title';
+    // (it is marked, so a reload knows it; an invite link put in the address takes the mark away)
+    if (away && this.trail && !history.state?.trail) history.replaceState({ trail: true }, '');
+    if (away === this.trail) return;
+    this.trail = away;
+    // (the page's own entry may lack the ?room= of the match being played)
+    if (away) history.pushState({ trail: true }, '', this.mode === 'online' && this.code && this.sessions.length ? inviteLink(this.code) : undefined);
+    else {
+      this.ownPop = true;
+      history.back();
+    }
+  }
+
+  private onPopState() {
+    const ours = this.ownPop;
+    this.ownPop = false;
+    // the browser's Back took our entry: do what Escape does, and unless that led to the title put the entry back
+    if (!ours && this.trail) {
+      this.trail = false;
+      this.goBack();
+      this.trackBack();
+    }
+    // (an invite link's code goes with the match it was for)
+    if (this.screen === 'title' && new URL(location.href).searchParams.has('room')) history.replaceState(null, '', location.pathname);
   }
 
   // ------------------------------------------------------------------ screens
@@ -275,6 +397,7 @@ export class App {
     this.teardown(s);
     this.screen = s;
     document.body.dataset.screen = s;
+    this.trackBack();
     const track = TRACK[s];
     if (track) music.play(track);
     // (the match, the run screens and the records draw their own content: see startGameView, showModes, records)
@@ -290,12 +413,14 @@ export class App {
     // the title screen's face-off of two live heroes
     const tl = this.ui.querySelector<HTMLCanvasElement>('canvas.title-hero.left');
     const tr = this.ui.querySelector<HTMLCanvasElement>('canvas.title-hero.right');
-    if (tl && tr) startTitleShowcase(tl, tr);
-    // once the title is up and quiet, every hero's atlas downloads to the device in the background (your own hero first),
-    // so hero select and the match never wait for one
-    if (tl && tr && !this.warmed) {
-      this.warmed = true;
-      setTimeout(() => void warmAllAtlases(this.profiles.map((p) => p.load.hero)), 2500);
+    if (tl && tr) startTitleShowcase(tl, tr, this.profiles[0].load.hero);
+    // (a win is one by a player on this device: a spectator's results stay plain)
+    const won = s === 'results' && this.sessions.some((x) => x.selfId === this.lastEnd?.winnerId);
+    if (s === 'title' || won) this.undress = dress(this.ui.firstElementChild as HTMLElement, won ? 'win' : 'title');
+    // a player who has finished a match here is one to stay: the other heroes and arenas come onto the device
+    if (tl && tr && !this.warmed && hasPlayed()) {
+      const arenas = ARENAS.flatMap((a) => arenaFiles(a.theme).map(([, url]) => url));
+      this.warmed = warmDevice(this.profiles.map((p) => p.load.hero), arenas);
     }
     this.ui.querySelectorAll<HTMLElement>('[data-keep]').forEach((el) => {
       const v = keep.get(el.dataset.keep!);
@@ -311,6 +436,7 @@ export class App {
     this.teardown('modes');
     this.screen = 'modes';
     document.body.dataset.screen = 'modes';
+    this.trackBack();
     music.play(track);
     this.ui.innerHTML = '';
     draw(this.ui);
@@ -318,14 +444,14 @@ export class App {
 
   /** Leaving a screen: its mounted widgets go (the hero select and settings listen for keys; training is a menu). */
   private teardown(next: Screen) {
+    this.undress();
     if (this.screen === 'fighter') {
       this.heroSel?.destroy();
       this.heroSel = null;
     }
-    if (this.screen === 'settings') {
-      this.settingsUi?.destroy();
-      this.settingsUi = null;
-    }
+    // (the settings may also be up over a match: openSettingsOver)
+    this.settingsUi?.destroy();
+    this.settingsUi = null;
     if (next !== 'game') {
       if (this.training) this.dropTraining();
       this.trainingOn = false;
@@ -342,30 +468,33 @@ export class App {
 
   private render(s: Screen): string {
     switch (s) {
-      case 'title':
+      case 'title': {
+        const hero = heroOf(this.profiles[0].load.hero);
+        const { arcade, survival } = savedRuns();
+        // (a run keeps the hero it began with: said when it is not the one shown here)
+        const other = (run?: { hero: number }) => (run && run.hero !== hero.id ? heroOf(run.hero) : null);
+        const [ah, sh] = [other(arcade), other(survival)];
         return `<div class="title-bg" aria-hidden="true"><div class="title-art"></div><div class="title-rift"></div>${'<i class="ember"></i>'.repeat(14)}</div>
         <canvas class="title-hero left" aria-hidden="true"></canvas><canvas class="title-hero right" aria-hidden="true"></canvas>
         <div class="title-wrap">
           ${/\/bladerift\//.test(location.pathname) ? '<a class="arcade-back" href="../" aria-label="Back to all games">‹ All games</a>' : ''}
-          <button class="update-btn${updateReady() ? ' ready' : ''}" data-act="update">${updateReady() ? 'Update ready' : 'Update game'}</button>
+          <button class="update-btn ready" data-act="update"${updateReady() ? '' : ' hidden'}>Update ready</button>
           <div class="logo"><span>BLADE</span><span>RIFT</span></div>
           <div class="tag">One rift. Two fighters. Pick your blades.</div>
           <div class="menu">
-            <div class="menu-grid menu-grid-big">
-              <button class="big primary" data-act="arcade">Arcade</button>
-              <button class="big" data-act="survival">Survival</button>
-              <button class="big" data-act="training">Training</button>
+            <button class="menu-hero" data-act="fighter"><img src="${heroPortrait(hero)}" alt=""><span><b>${esc(hero.name)}</b><small>${esc(classOf(hero.cls).name)}</small></span><em>Change hero</em></button>
+            <button class="primary" data-act="arcade">${arcade ? `Continue arcade<small>Stage ${arcade.stage} of 7${ah ? ` as ${esc(ah.name)}` : ''}</small>` : 'Arcade'}</button>
+            <div class="menu-row">
+              ${this.lan ? '<button data-act="lan">Wi&#8209;Fi duel</button>' : ''}
+              ${onlineAvailable() ? '<button data-act="online">Play online</button>' : ''}
+              <button data-act="practice">Practice</button>
             </div>
-            <div class="menu-grid menu-grid-vs">
-              ${this.lan ? `<button class="big" data-act="lan">Join Wi&#8209;Fi duel</button>` : ''}
-              ${onlineAvailable() ? `<button class="big" data-act="online">Play online</button>` : ''}
-              <button class="big" data-act="practice">Practice vs bot</button>
-              <button class="big" data-act="local">Two players, one device</button>
-            </div>
-            <div class="row menu-small"><button data-act="fighter">Fighter</button><button data-act="movelist">Move list</button><button data-act="records">Records</button><button data-act="howto">How to play</button><button data-act="settings">Settings</button></div>
+            <div class="menu-row"><button data-act="survival">Survival${survival ? `<small>${sh ? `<img src="${heroPortrait(sh)}" alt="as ${esc(sh.name)}, " title="${esc(sh.name)}">` : ''}Fight ${survival.wins + 1}</small>` : ''}</button><button data-act="training">Training</button><button data-act="local">2 players</button></div>
+            <div class="menu-row quiet"><button data-act="howto">How to play</button><button data-act="records">Records</button><button data-act="settings">Settings</button></div>
           </div>
           <div class="credit">Effects &amp; animation: PixelFX (MIT) · build ${esc(String(import.meta.env.VITE_RELEASE ?? 'dev'))}</div>
         </div>`;
+      }
       case 'fighter':
         return `<div class="hsel-host"></div>`;
       case 'online':
@@ -373,7 +502,7 @@ export class App {
           <div class="card online-card">
             <button class="big primary" data-act="create">Create a match</button>
             <div class="or">or join a friend</div>
-            <div class="join-row"><input id="code" maxlength="12" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false"><button data-act="join">Join</button></div>
+            <div class="join-row"><input id="code" maxlength="12" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(this.typed)}"><button data-act="join">Join</button></div>
             <div class="msg">${esc(this.onlineMsg)}</div>
           </div>`;
       case 'connecting':
@@ -385,7 +514,7 @@ export class App {
       case 'settings':
         return `<div class="settings-host"></div>`;
       case 'howto':
-        return this.renderHowto();
+        return `${this.header('How to play', 'back', '<div class="hw-tabs" role="tablist" aria-label="Controls"></div>')}<div class="howto"></div>`;
       default:
         return '';
     }
@@ -404,7 +533,7 @@ export class App {
     btn.textContent = r === 'offline' ? 'Offline: try later' : 'Up to date ✓';
     window.setTimeout(() => {
       delete btn.dataset.busy;
-      if (btn.isConnected) btn.textContent = 'Update game';
+      if (btn.isConnected) btn.textContent = updateReady() ? 'Update ready' : 'Update game';
     }, 2500);
   }
 
@@ -419,8 +548,9 @@ export class App {
     if (!s || !l) return `<div class="center-msg"><div class="spinner"></div>Waiting for the host…</div>`;
     // (two players on one device: either local session may hold host)
     const host = this.sessions.some((x) => x.isHost);
-    // the seated heroes' sprite atlases download while the lobby is open, so the duel starts with them
+    // the seated heroes' sprite atlases and the arena download while the lobby is open, so the duel starts with them
     for (const r of s.roster.values()) if (r.seat >= 0) prefetchHeroSprites(r.load.hero, this.game?.textures);
+    prefetchArena(getArena(l.settings.arenaId).theme);
     const seatCard = (seat: number) => {
       const r = [...s.roster.values()].find((x) => x.seat === seat);
       const isMe = this.sessions.some((x) => x.selfId === r?.id);
@@ -433,7 +563,7 @@ export class App {
             <div class="seat-art"><div class="bot-mystery" aria-hidden="true"><span>?</span></div><span class="seat-no">CPU</span></div>
             <div class="seat-info">
               <b class="seat-name">Bot</b>
-              <div class="seat-hero"><span class="seat-hname">Mystery hero</span><small>drawn when the duel starts</small></div>
+              <div class="seat-hero"><span class="seat-hname">Mystery hero</span><small>drawn at the start</small></div>
               <div class="seat-meta"><span class="bot-lvl">${esc(lvl)} bot</span></div>${takeSide}
             </div></div>`;
         }
@@ -448,18 +578,18 @@ export class App {
           <b class="seat-name">${esc(r.name)}${r.host ? ' <i class="crown" title="Host">★</i>' : ''}</b>
           <div class="seat-hero"><span class="seat-hname">${esc(hero.name)}</span><small>${esc(hero.epithet)}</small></div>
           <div class="seat-meta"><div class="seat-class"><img src="${crestIcon(classOf(r.load.cls).id)}" alt="">${esc(classOf(r.load.cls).name)}</div><div class="gear">${gear}</div></div>
-          ${isMe ? `<button class="small" data-act="gear" data-who="${which}">Change gear</button>` : r.ping ? `<span class="ping">${r.ping} ms</span>` : ''}
+          ${isMe ? `<button class="small" data-act="gear" data-who="${which}">Change hero</button>` : r.ping ? `<span class="ping">${r.ping} ms</span>` : ''}
         </div></div>`;
     };
     const watchers = [...s.roster.values()].filter((r) => r.seat < 0);
-    const arenaCards = ARENAS.map((a) => `<button class="arena ${l.settings.arenaId === a.id ? 'on' : ''}" ${host ? `data-arena="${a.id}"` : 'disabled'}><img src="assets/art/wall-${a.theme}.jpg" alt=""><span>${a.name}</span></button>`).join('');
+    const arenaCards = ARENAS.map((a) => `<button class="arena ${l.settings.arenaId === a.id ? 'on' : ''}" ${host ? `data-arena="${a.id}"` : 'disabled'}><img src="assets/art/wall-${a.theme}-s.jpg" alt=""><span>${a.name}</span></button>`).join('');
     const opt = (k: string, v: number, label: string, cur: number) => `<button class="seg ${cur === v ? 'on' : ''}" ${host ? `data-set="${k}" data-v="${v}"` : 'disabled'}>${label}</button>`;
     // the current arena's name (the chips only show a thumbnail and a short label)
     const arenaName = ARENAS.find((a) => a.id === l.settings.arenaId)?.name ?? '';
     const codeBox = this.mode === 'online' ? `<div class="code-box"><div><small>Match code</small><b>${esc(this.code)}</b></div><img id="qr" alt="QR code"><button class="small" data-act="share">Share link</button></div>` : '';
     const lanBox = this.mode === 'lan' && this.lan ? `<div class="code-box"><div><small>Join on this Wi&#8209;Fi</small><b class="lan-addr">${esc(this.lan.join.replace(/^https?:\/\//, ''))}</b></div></div>` : '';
     const title = this.mode === 'online' ? 'Duel lobby' : this.mode === 'lan' ? 'Wi‑Fi duel' : this.mode === 'local' ? 'Two players' : 'Practice';
-    const botRow = this.mode !== 'local' ? `<div class="opt opt-bot"><span>Bot</span>${host ? `<button class="seg tog ${l.bot ? 'on' : ''}" data-act="bot">${l.bot ? 'On' : 'Off'}</button>` : `<span class="seg-val">${l.bot ? 'On' : 'Off'}</span>`}
+    const botRow = this.mode !== 'local' ? `<div class="opt opt-bot">${host ? `<button class="seg tog ${l.bot ? 'on' : ''}" data-act="bot" aria-pressed="${l.bot}">Bot ${l.bot ? 'on' : 'off'}</button>` : `<span class="seg-val">Bot ${l.bot ? 'on' : 'off'}</span>`}
       <div class="segs ${l.bot ? '' : 'off'}">${(['easy', 'normal', 'hard'] as const).map((lv) => `<button class="seg ${l.botLevel === lv ? 'on' : ''}" ${host ? `data-level="${lv}"` : 'disabled'}>${lv}</button>`).join('')}</div></div>` : '';
     return `${this.header(title, 'leave', '<button class="small hdr-tool" data-act="movelist">Move list</button>')}
       <div class="lobby">
@@ -491,46 +621,14 @@ export class App {
         <div class="big-num">${m.wins[seat]}</div><small>rounds</small><div>${r?.dealt ?? 0} damage · ${r?.hits ?? 0} hits</div></div></div>`;
     };
     const winner = s.roster.get(m.winnerId)?.name ?? 'Winner';
-    return `<div class="results"><div class="res-kicker">Match over</div><h1>${esc(winner)} wins!</h1><div class="res-row">${row(0)}<div class="vs"><span>VS</span></div>${row(1)}</div>
+    // one player on this device who fought: the result is theirs (spectators and two players read a name)
+    const mine = this.sessions.length === 1 && m.rows.some((r) => r.id === s.selfId);
+    const won = m.winnerId === s.selfId;
+    const { bestCombo, perfects } = this.stat;
+    const best = [bestCombo > 2 ? `Best combo: ${bestCombo} hits` : '', perfects ? `Perfect round${perfects > 1 ? ` ×${perfects}` : ''}` : ''].filter(Boolean);
+    return `<div class="results"><h1${mine && !won ? ' class="lost"' : ''}>${mine ? (won ? 'Victory' : 'Defeat') : `${esc(winner)} wins!`}</h1>${mine ? `<div class="res-sub">${esc(winner)} wins</div>` : ''}<div class="res-row">${row(0)}<div class="vs"><span>VS</span></div>${row(1)}</div>
+      ${mine && best.length ? `<div class="res-best">${best.map((b) => `<span>${b}</span>`).join('')}</div>` : ''}
       <div class="row res-acts">${this.sessions.some((x) => x.isHost) ? `<button class="big primary" data-act="rematch">Rematch</button>` : ''}<button class="big" data-act="toLobby">Lobby</button><button class="big" data-act="leave">Main menu</button></div></div>`;
-  }
-
-  private renderHowto() {
-    // (the solo column names the player's own keys when they were remapped in Settings)
-    const k = { ...KEY_LABEL, solo: keyLabels('solo') };
-    const row = (label: string, key: keyof (typeof k)['solo']) => `<tr><td>${label}</td><td>${k.solo[key]}</td><td>${k.p1[key]}</td><td>${k.p2[key]}</td></tr>`;
-    return `${this.header('How to play')}
-      <div class="howto">
-      <div class="card howto-keys">
-        <h3>Controls</h3>
-        <table><tr><th></th><th>Keyboard</th><th>Player 1</th><th>Player 2</th></tr>
-          ${row('Move', 'left')}${row('Jump (again in the air)', 'jump')}${row('Light attack (combo; an air combo in the air)', 'a')}${row('Heavy attack · plunge in the air', 'b')}${row('Skill', 'skill')}${row('Roll / air dash', 'roll')}${row('Heal flask', 'heal')}${row('Block · perfect block (parry)', 'block')}${row('Stance (second weapon)', 'stance')}${row('Rift Art', 'special')}
-        </table>
-        <p class="howto-pad">Phone: ${controlPrefs().leftHanded ? 'joystick on the right, buttons on the left' : 'joystick on the left, buttons on the right'}.</p>
-        <h3 class="howto-sub">Controller</h3>
-        <table><tr><th></th><th>Xbox</th><th>PlayStation</th></tr>
-          ${PAD_LABELS.map(([what, xb, ps]) => `<tr><td>${what}</td><td>${xb}</td><td>${ps}</td></tr>`).join('')}
-        </table>
-        <p class="howto-pad">Menus: d-pad or left stick to move, A (Cross) to pick, B (Circle) to go back, LB / RB to change tabs. Two players on one device: the first controller connected is player 1, the second is player 2.</p>
-      </div>
-      <div class="card howto-rules" data-keep="howto">
-        <h3>How to win</h3>
-        <p>Knock your opponent out to win the round. Win the number of rounds set in the lobby (1, 2 or 3) to take the match. If time runs out, more health wins.</p>
-        <p><b>Stance:</b> every hero carries a <b>second weapon</b> with a moveset of its own, for the range the first one handles worst. Press <b>Stance</b> to switch, on the ground or in the air: Gilgamesh draws his golden Kingsblade from a portal for close work, Cú Chulainn throws barbed darts from afar, Dumas fences with a musketeer's rapier, Humbaba breathes fire, the Pale Rider's shadow strikes for her. Light and Heavy then use that weapon until you switch back; the tile shows the weapon you would switch to. Each hero's move list has its second stance.</p>
-        <p><b>Block and perfect block:</b> hold <b>Block</b> (or <b>down</b> on the ground) to guard against hits from the side you face: you take a little chip damage, and guard breakers, unblockable moves and Rift Arts get through. Press <b>Block just before</b> a hit lands for a <b>perfect block</b>: it parries <b>any</b> attack, from any side and even in the air, Rift Arts included. You take nothing, a melee attacker is staggered so you can punish, and an ordinary shot flies straight back at whoever fired it (unblockable shots and Rift Art volleys are turned aside). The timing is tight (about 1/8 s): pressing again within 3/4 s only guards, and a perfect block that catches nothing costs a little Rift gauge, so guessing has a price. Throws still beat a block. Swinging a melee weapon into a shot cuts it out of the air, so you can fight your way in against archers and casters.</p>
-        <p><b>Classes and Rift Arts:</b> every hero fights with its own weapon, special, dodge and Rift Art. The Rift gauge under your health fills slowly on its own and fast when you hit or get hit; when it glows, unleash the Art. The Assassin's <b>Flash Step</b> even works while you are being comboed.</p>
-        <ul>
-          <li><b>Combos:</b> keep pressing a weapon button to chain its strikes.</li>
-          <li><b>Hold</b> the Lance to charge a lunge, the Bow for a heavy shot, the Shield to block. Block just before a hit to <b>parry</b>.</li>
-          <li><b>Launcher:</b> down + light on the ground pops them high into the air; jump after them and keep hitting.</li>
-          <li><b>Air combo:</b> tap light attack while jumping or falling: two quick swings and a finisher that knocks them down. Your swings slow your fall, and a foe you juggle floats with you; land to start a new one.</li>
-          <li><b>Down + attack</b> in the air: a plunging strike that bounces you off a hit. <b>Down + jump</b>: drop through a ledge. <b>Down</b> in the air falls fast; on the ground it crouches under high swings.</li>
-          <li><b>Walls and ledges:</b> slide down a wall and jump off it; grab a ledge and jump to climb. <b>Roll in the air</b> to dash. A hit that lands can be cancelled into a jump.</li>
-          <li>Rolling makes you untouchable for a moment. One heal flask per round, and a hit while drinking spills it.</li>
-          <li><b>Heat:</b> ranged heroes (bow, staff, Gilgamesh's Gate) build heat with every shot. About five quick shots overheat the weapon, which then needs about 1.5 s to cool (the strip under your health bar shows it).</li>
-        </ul>
-      </div>
-      </div>`;
   }
 
   // ------------------------------------------------------------------ binding
@@ -546,9 +644,12 @@ export class App {
     if (this.screen === 'fighter') this.mountHeroSelect(root);
     if (this.screen === 'lobby') this.bindLobby(root);
     if (this.screen === 'settings') this.mountSettingsUi(root);
+    if (this.screen === 'howto') mountHowto(root, connectedPads().length ? 'pad' : isTouchDevice() && !this.keys ? 'touch' : 'keys', this.profiles[0].load);
     if (this.screen === 'online') {
       const inp = root.querySelector<HTMLInputElement>('#code');
       inp?.addEventListener('keydown', (e) => e.key === 'Enter' && this.act('join', inp));
+      // (a code that did not work: typing replaces it)
+      if (this.typed) inp?.select();
     }
   }
 
@@ -565,16 +666,19 @@ export class App {
         p.load = sanitizeLoadout({ ...p.load, hero: id });
         sfx.play('uiClick');
         saveProfile(this.editing, p);
+        this.sendProfile(this.editing);
       },
       onColor: (i) => {
         p.color = i;
         sfx.play('uiClick');
         saveProfile(this.editing, p);
+        this.sendProfile(this.editing);
       },
       onName: (name) => {
         p.name = name;
         saveProfile(this.editing, p);
       },
+      onMoves: (id) => showMoveList(this.ui, id, () => {}),
       onDone: () => this.act('back', host),
       onCursor: () => sfx.play('uiHover'),
     });
@@ -584,31 +688,56 @@ export class App {
   private mountSettingsUi(root: HTMLElement) {
     const host = root.querySelector<HTMLElement>('.settings-host');
     if (!host) return;
-    this.settingsUi = mountSettings(host, {
+    this.settingsUi = this.settingsIn(host, () => this.show('title'), () => {
+      const b = host.querySelector<HTMLElement>('.update-btn');
+      if (b) this.act('update', b);
+    });
+  }
+
+  private settingsIn(host: HTMLElement, onBack: () => void, onUpdate?: () => void) {
+    return mountSettings(host, {
       version: CURRENT_RELEASE,
       onChange: (p) => {
         sfx.volume = p.volume;
         this.applyVolumes(p);
+        this.pacer.full = p.highRefresh;
         refreshControls();
         applyPrefsToDocument();
+        // (switched on over a match: the next one is dressed)
+        if (festive()) void loadSeason();
       },
-      onBack: () => this.show('title'),
-      onUpdate: () => {
-        const b = host.querySelector<HTMLElement>('.update-btn');
-        if (b) this.act('update', b);
-      },
+      onBack,
+      onUpdate,
+      touchFirst: isTouchDevice() && !this.keys,
     });
   }
 
   private bindLobby(root: HTMLElement) {
     // host settings go through the host session (either local player may hold it on one device)
     const s = this.hostSession();
-    root.querySelectorAll<HTMLElement>('[data-arena]').forEach((el) => el.addEventListener('click', () => s.lobbyCmd({ op: 'settings', settings: { arenaId: el.dataset.arena } })));
-    root.querySelectorAll<HTMLElement>('[data-set]').forEach((el) => el.addEventListener('click', () => s.lobbyCmd({ op: 'settings', settings: { [el.dataset.set!]: Number(el.dataset.v) } })));
-    root.querySelectorAll<HTMLElement>('[data-level]').forEach((el) => el.addEventListener('click', () => s.lobbyCmd({ op: 'botLevel', level: el.dataset.level as 'easy' })));
+    const set = (settings: { arenaId?: string; wins?: number; roundTime?: number }) => {
+      keepLobbyChoice(settings);
+      s.lobbyCmd({ op: 'settings', settings });
+    };
+    root.querySelectorAll<HTMLElement>('[data-arena]').forEach((el) => el.addEventListener('click', () => set({ arenaId: el.dataset.arena })));
+    root.querySelectorAll<HTMLElement>('[data-set]').forEach((el) => el.addEventListener('click', () => set({ [el.dataset.set!]: Number(el.dataset.v) })));
+    root.querySelectorAll<HTMLElement>('[data-level]').forEach((el) => el.addEventListener('click', () => {
+      const level = el.dataset.level as 'easy';
+      keepLobbyChoice({ botLevel: level });
+      s.lobbyCmd({ op: 'botLevel', level });
+    }));
     root.querySelectorAll<HTMLElement>('[data-seat]').forEach((el) => el.addEventListener('click', () => s.lobbyCmd({ op: 'seat', seat: Number(el.dataset.seat) })));
     const qr = root.querySelector<HTMLImageElement>('#qr');
     if (qr && this.code) void QRCode.toDataURL(inviteLink(this.code), { margin: 1, width: 160, color: { dark: '#0d0a14', light: '#f4ead8' } }).then((u) => (qr.src = u));
+  }
+
+  /** Tells the lobby this player is in (if any) the hero, name and colours now chosen: a host may start at any moment. */
+  private sendProfile(i: number) {
+    const s = this.sessions[i];
+    if (!s?.lobby) return;
+    const { name, color, look, load } = this.profiles[i];
+    s.lobbyCmd({ op: 'loadout', load });
+    s.lobbyCmd({ op: 'rename', name, color, look });
   }
 
   private act(a: string, el: HTMLElement) {
@@ -616,9 +745,7 @@ export class App {
       case 'back':
         if (this.screen === 'fighter') {
           // a loadout change goes to the lobby
-          const s = this.sessions[this.editing];
-          if (s?.lobby) s.lobbyCmd({ op: 'loadout', load: this.profiles[this.editing].load });
-          if (s?.lobby) s.lobbyCmd({ op: 'rename', name: this.profiles[this.editing].name, color: this.profiles[this.editing].color, look: this.profiles[this.editing].look });
+          this.sendProfile(this.editing);
           this.show(this.editBack);
         } else this.show('title');
         break;
@@ -644,10 +771,10 @@ export class App {
         showMoveList(this.ui, this.profiles[0].load.hero, () => {});
         break;
       case 'arcade':
-        this.showModes((root) => this.drawDifficulty(root));
+        this.openArcade();
         break;
       case 'survival':
-        this.startSurvival();
+        this.openSurvival();
         break;
       case 'training':
         this.startTraining();
@@ -657,14 +784,15 @@ export class App {
         break;
       case 'online':
         this.mode = 'online';
-        this.onlineMsg = '';
+        this.onlineMsg = this.typed = '';
         this.show('online');
         break;
       case 'create':
         void this.createOnline();
         break;
       case 'join': {
-        const code = normalizeCode((this.ui.querySelector<HTMLInputElement>('#code')?.value ?? '').trim());
+        this.typed = (this.ui.querySelector<HTMLInputElement>('#code')?.value ?? '').trim();
+        const code = normalizeCode(this.typed);
         if (code.length !== 4) {
           this.onlineMsg = 'Codes have 4 letters.';
           this.show('online');
@@ -678,7 +806,9 @@ export class App {
         this.startLocal('practice');
         break;
       case 'local':
-        this.startLocal('local');
+        if (isTouchDevice() && !this.keys && connectedPads().length < 2)
+          void this.ask('Two players, one device', 'This needs a keyboard or two controllers. Connect them to this device, press any button, and try again.', [['stay', 'OK', 'big primary']]);
+        else this.startLocal('local');
         break;
       case 'bot':
         this.hostSession()?.lobbyCmd({ op: 'bot', on: !this.sessions[0].lobby?.bot });
@@ -687,7 +817,9 @@ export class App {
         this.hostSession()?.lobbyCmd({ op: 'start' });
         break;
       case 'rematch':
+        // (the room goes back to its lobby 15 s after the match and then only takes a start; it ignores the other one)
         this.hostSession()?.lobbyCmd({ op: 'rematch' });
+        this.hostSession()?.lobbyCmd({ op: 'start' });
         break;
       case 'toLobby':
         this.hostSession()?.lobbyCmd({ op: 'toLobby' });
@@ -712,9 +844,14 @@ export class App {
     this.mode = kind;
     this.room = localRoom(kind === 'practice' ? 'Practice' : 'Same device');
     this.holdLocal(this.room);
+    // the lobby opens on the choices made last time
+    const { botLevel, ...settings } = lobbyChoices();
+    this.room.settings = { ...this.room.settings, ...settings };
+    if (botLevel) this.room.botLevel = botLevel;
     const a = new Session({ kind: 'local', room: this.room, owns: true }, this.profiles[0]);
     this.sessions = [a];
     if (kind === 'practice') this.room.botOn = true;
+    void this.drawFoe();
     this.wire(a);
     a.connect();
     if (kind === 'local') {
@@ -728,19 +865,24 @@ export class App {
   }
 
   private async createOnline() {
+    const n = ++this.attempt;
     this.onlineMsg = 'Creating a match…';
     this.show('connecting');
     try {
       const r = await createOnlineRoom();
+      if (n !== this.attempt) return;
       rememberHostedMatch(r.code, r.hostKey);
       this.connectOnline(r.code, r.hostKey);
     } catch (e) {
+      if (n !== this.attempt) return;
       this.onlineMsg = (e as Error).message;
       this.show('online');
     }
   }
 
   private async joinOnline(code: string) {
+    const n = ++this.attempt;
+    this.typed = code;
     this.onlineMsg = 'Finding the match…';
     this.show('connecting');
     const mine = hostedMatch();
@@ -749,14 +891,17 @@ export class App {
       this.onlineMsg = 'Linking straight to your friend…';
       this.show('connecting');
       const link = await dialHost(code);
+      if (n !== this.attempt) return link?.pc.close();
       if (link) return this.connectDirectGuest(code, link);
     }
     this.onlineMsg = 'Joining through the online server…';
     this.show('connecting');
     try {
       await checkOnlineRoom(code);
+      if (n !== this.attempt) return;
       this.connectOnline(code, mine?.code === code ? mine.hostKey : undefined);
     } catch (e) {
+      if (n !== this.attempt) return;
       this.onlineMsg = (e as { status?: number }).status === 404 ? `No match with the code ${code}.` : (e as Error).message;
       this.show('online');
     }
@@ -764,7 +909,6 @@ export class App {
 
   /** The guest's side of a direct match: the host's page runs it, this session talks to it over the link. */
   private connectDirectGuest(code: string, link: DirectLink, resume = '', tries = 0) {
-    const wasGame = this.screen === 'game';
     this.leave(true);
     this.mode = 'online';
     this.code = code;
@@ -781,7 +925,9 @@ export class App {
         const token = s.resumeToken;
         this.onlineMsg = 'Link lost: reconnecting to your friend…';
         this.show('connecting');
+        const n = this.attempt;
         void dialHost(code).then((l) => {
+          if (n !== this.attempt) return l?.pc.close();
           if (l) return this.connectDirectGuest(code, l, token, tries + 1);
           this.onlineMsg = 'The direct link to the host was lost.';
           this.leave(true);
@@ -800,7 +946,6 @@ export class App {
       this.onlineMsg = '';
       this.toast('Reconnected to your friend');
     }
-    void wasGame;
   }
 
   /**
@@ -875,12 +1020,14 @@ export class App {
     s.on('end', (m: MatchEndMsg) => {
       this.lastEnd = m;
       this.onMatchOver(m, s);
-      setTimeout(() => {
-        if (this.screen === 'game') {
+      clearTimeout(this.endTimer);
+      this.endTimer = window.setTimeout(() => {
+        if (this.screen === 'game' && this.sessions[0] === s) {
           this.endGameView();
           // a run's fight goes to the run's own screens; any other match to the results
-          if (this.runKind) this.afterRunFight();
-          else this.show('results');
+          if (this.runKind) return this.afterRunFight();
+          this.show('results');
+          void this.drawFoe();
         }
       }, 3200);
     });
@@ -899,13 +1046,21 @@ export class App {
 
   private startGameView() {
     if (!this.game) return;
+    const lead = this.sessions[0];
+    const training = this.trainingOn;
     const go = () => {
+      // (cancelled while the game was still starting)
+      if (this.sessions[0] !== lead) return;
+      // (the "Loading" screen, as any but the match's own, puts training down)
+      this.trainingOn = training;
       // both fighters' atlases onto the GPU now: they finish while the VS card is up
       const g0 = this.sessions[0]?.game;
       if (g0) for (const f of g0.fighters(performance.now())) prefetchHeroSprites(f.hero, this.game!.textures);
       this.show('game');
-      this.stat = { startedAt: performance.now(), bestCombo: 0, liveCombo: 0, perfects: 0, totalDamage: 0, tookDamage: false };
+      clearTimeout(this.endTimer);
+      this.stat = { startedAt: performance.now(), bestCombo: 0, perfects: 0, tookDamage: false };
       this.koHidden = false;
+      this.askFull = true;
       if (this.trainingOn) this.mountTrainingUi();
       else this.dropTraining();
       const inputs: LocalPlayer[] = [];
@@ -930,19 +1085,26 @@ export class App {
         }
       }
       this.inputs = inputs;
-      this.hud = new Hud(this.ui);
-      this.hud.onMenu = () => this.confirmLeave();
-      this.game!.scene.start('game', { players: inputs, primary: this.sessions[0] });
+      const hud = (this.hud = new Hud(this.ui));
+      this.hud.onMenu = () => this.openPause();
+      this.dropKeyStrip();
+      if (inputs.length === 1 && !isTouchDevice() && wantsKeyStrip(this.trainingOn)) this.dropKeyStrip = mountKeyStrip(this.ui.querySelector<HTMLElement>('.hud')!);
+      stopPrebake();
+      this.wakeLoop();
       const scene = this.game!.scene.getScene('game') as GameScene;
+      scene.ready = false;
+      scene.covered = true;
+      this.game!.scene.start('game', { players: inputs, primary: this.sessions[0] });
       scene.onEvent = (e) => {
         this.hud?.onEvent(e, this.sessions[0].roster, this.sessions[0].game!);
         this.onFightEvent(e);
       };
       let last = performance.now();
       const loop = () => {
-        if (this.screen !== 'game' || !this.hud) return;
+        // (a training reset builds the next HUD in the same frame: this loop ends with its own)
+        if (this.hud !== hud) return;
         const now = performance.now();
-        const g = this.sessions[0]?.game;
+        const g = this.localHold ? null : this.sessions[0]?.game;
         if (g) {
           this.hud.update(g, this.sessions[0].roster, this.sessions[0].rtt, (now - last) / 1000);
           // the next round's intro brings the HUD and the touch controls back (the K.O. banners run first)
@@ -968,10 +1130,53 @@ export class App {
       requestAnimationFrame(loop);
       // the VS card (training has no match start to announce)
       if (!this.trainingOn) this.vsSplash();
-      else this.seenWorld = this.room?.world ?? null;
+      else this.openFight();
     };
-    if (this.booted) go();
-    else this.game.events.once('booted', go);
+    if (this.booted) return go();
+    this.game.events.once('booted', go);
+    this.onlineMsg = 'Loading…';
+    this.show('connecting');
+    this.onlineMsg = '';
+  }
+
+  /**
+   * The match has the screen: the intro may run out into the fight once the stage is built and both fighters can be drawn,
+   * and a slow download is said on screen. An online match cannot be held, so there it is only said.
+   */
+  private openFight() {
+    const lead = this.sessions[0];
+    const world = this.room?.world ?? null;
+    const scene = this.game!.scene.getScene('game') as GameScene;
+    let last = performance.now();
+    let waited = 0;
+    let note: HTMLElement | null = null;
+    const look = () => {
+      const g = lead?.game;
+      if (this.screen !== 'game' || this.sessions[0] !== lead || !g) return;
+      // (time put away, paused or upright is not spent waiting: a phone may stop its downloads meanwhile)
+      const now = performance.now();
+      const idle = this.localHold || this.toTurn;
+      if (!idle) waited += now - last;
+      last = now;
+      const heroes = g.fighters(now).map((f) => f.hero);
+      const textures = this.game!.textures;
+      for (const h of heroes) if (!heroDrawable(h)) prefetchHeroSprites(h, textures);
+      if (!idle && ((scene.ready && heroes.length > 1 && heroes.every(heroDrawable)) || waited > GATE_MAX)) {
+        note?.remove();
+        scene.covered = false;
+        this.seenWorld = world;
+        return;
+      }
+      if (!note && waited >= GATE_NOTE) {
+        note = document.createElement('div');
+        note.className = 'fight-wait';
+        note.setAttribute('role', 'status');
+        note.innerHTML = '<span class="spinner"></span>Loading fighters';
+        this.ui.appendChild(note);
+      }
+      window.setTimeout(look, GATE_POLL);
+    };
+    look();
   }
 
   /** Per-event hooks of the running match: the HUD's K.O. slow-mo and result words, the training readout, the counters. */
@@ -988,6 +1193,7 @@ export class App {
         // the K.O. slow-mo fades the HUD (its banners stay up) until the next round's intro. The result words (PERFECT,
         // DOUBLE K.O., TIME OVER) belong to the K.O. sequence in the scene, so the DOM does not draw them again.
         if (e.why === 0) this.fadeHud(true);
+        if (!this.trainingOn) this.dropKeyStrip();
         if (e.winner === mySeat && !this.stat.tookDamage && e.why === 0) this.stat.perfects++;
         break;
       }
@@ -995,10 +1201,8 @@ export class App {
         if (e.v === me) this.stat.tookDamage = true;
         // (burning ticks are not combo hits: the sim numbers them 0)
         if (e.a !== me || e.v === me || e.n === 0) break;
-        this.stat.totalDamage += e.amt;
-        this.stat.liveCombo = e.n;
         this.stat.bestCombo = Math.max(this.stat.bestCombo, e.n);
-        // (the training overlay carries the damage, combo, hits and best readout; the HUD's own training line would sit on it)
+        // (the training overlay's damage, combo, hits and best readout)
         if (this.trainingOn) this.training?.setHit({ damage: e.amt, combo: e.n });
         break;
       default:
@@ -1064,7 +1268,7 @@ export class App {
   }
 
   private startTraining() {
-    this.endRun();
+    this.dropRun();
     this.train = { level: 'dummy-stand', infinite: false, arena: 'hall' };
     this.startFight({ arenaId: this.train.arena, botLevel: this.train.level, training: true, infiniteRift: false, label: 'Training' });
   }
@@ -1094,7 +1298,7 @@ export class App {
     };
     room.botOn = true;
     room.botLevel = o.botLevel;
-    const a = new Session({ kind: 'local', room, owns: true }, this.profiles[0]);
+    const a = new Session({ kind: 'local', room, owns: true }, { ...this.profiles[0], load: this.runLoad() });
     this.sessions = [a];
     this.wire(a);
     a.connect();
@@ -1129,8 +1333,22 @@ export class App {
     );
   }
 
+  /** The loadout this device fights with: a run keeps the hero it began with. */
+  private runLoad(): Loadout {
+    const { load } = this.profiles[0];
+    return this.run ? sanitizeLoadout({ ...load, hero: this.run.playerHero }) : load;
+  }
+
+  /** Arcade on the title: the ladder put down last time, or the difficulty pick of a new one. */
+  private openArcade() {
+    const saved = savedRuns().arcade;
+    if (!saved) return this.showModes((root) => this.drawDifficulty(root));
+    this.runKind = 'arcade';
+    this.run = ArcadeRun.restore(saved);
+    this.showLadder();
+  }
+
   private startArcade(diff: RunDifficulty) {
-    this.endRun();
     this.runKind = 'arcade';
     this.run = new ArcadeRun(this.profiles[0].load.hero, diff, (Math.random() * 1e9) | 0);
     this.showLadder();
@@ -1139,10 +1357,33 @@ export class App {
   private showLadder() {
     const run = this.run;
     if (!(run instanceof ArcadeRun)) return;
-    this.showModes((root) => renderLadder(root, run, (stage) => this.fightArcade(stage), () => this.quitRun()));
+    this.fetchAhead(run.current());
+    this.showModes((root) => renderLadder(root, run, { fight: (stage) => this.fightArcade(stage), back: () => this.leave(), end: () => void this.askEndRun() }));
+  }
+
+  /**
+   * Picks the practice bot's hero ahead of its duel (the card stays a mystery), so it downloads while the lobby or the
+   * results are up. Before the first finished match it is one already on the device: the title's rival, as a rule.
+   */
+  private async drawFoe() {
+    const room = this.room;
+    if (!room || this.mode !== 'practice' || this.runKind || this.trainingOn) return;
+    const near = hasPlayed() ? [] : (await heroesOnDevice()).filter((h) => h !== this.profiles[0].load.hero);
+    const from = near.length ? near : Array.from({ length: HERO_COUNT }, (_, h) => h);
+    const foe = from[Math.floor(Math.random() * from.length)];
+    room.settings.botHero = foe;
+    prefetchHeroSprites(foe, this.game?.textures);
+  }
+
+  /** The next fight of a run downloads while its screen is up: both fighters and the arena. */
+  private fetchAhead(next: { heroId: number; arenaId: string }) {
+    for (const h of [this.runLoad().hero, next.heroId]) prefetchHeroSprites(h, this.game?.textures);
+    prefetchArena(getArena(next.arenaId).theme);
   }
 
   private fightArcade(stage: ArcadeStage) {
+    this.keepRun();
+    this.runFight = true;
     this.startFight({
       arenaId: stage.arenaId,
       botLevel: stage.botLevel,
@@ -1151,8 +1392,16 @@ export class App {
     });
   }
 
+  /** Survival on the title: the run put down last time, or a new one. */
+  private openSurvival() {
+    const saved = savedRuns().survival;
+    if (!saved) return this.startSurvival();
+    this.runKind = 'survival';
+    this.run = SurvivalRun.restore(saved, (Math.random() * 1e9) | 0);
+    this.showSurvival();
+  }
+
   private startSurvival() {
-    this.endRun();
     this.runKind = 'survival';
     this.run = new SurvivalRun(this.profiles[0].load.hero, (Math.random() * 1e9) | 0);
     this.showSurvival();
@@ -1161,12 +1410,15 @@ export class App {
   private showSurvival() {
     const run = this.run;
     if (!(run instanceof SurvivalRun)) return;
-    this.showModes((root) => renderSurvival(root, run, (f) => this.fightSurvival(f), () => this.quitRun()));
+    this.fetchAhead(run.current());
+    this.showModes((root) => renderSurvival(root, run, { fight: (f) => this.fightSurvival(f), back: () => this.leave(), end: () => void this.askEndRun() }));
   }
 
   private fightSurvival(f: SurvivalFight) {
     // the run's health is a fraction of full health; the room takes absolute points
-    const hp = Math.round(f.startHp * heroClass(this.profiles[0].load).hp);
+    const hp = Math.round(f.startHp * heroClass(this.runLoad()).hp);
+    this.keepRun();
+    this.runFight = true;
     this.startFight({
       arenaId: f.arenaId,
       botLevel: f.botLevel,
@@ -1194,21 +1446,36 @@ export class App {
   }
 
   private showRunOver(opts: { title: string; stats: string[]; tone: 'win' | 'lose'; retryLabel: string }, retry: () => void) {
-    this.showModes((root) => renderRunOver(root, opts, retry, () => this.quitRun()), 'results');
+    this.showModes((root) => renderRunOver(root, opts, retry, () => this.leave()), 'results');
+    if (opts.tone === 'win') this.undress = dress(this.ui.firstElementChild as HTMLElement, 'win');
   }
 
-  /** Ends the run in progress (a quit or a leave). The run records its own result once. */
-  private endRun() {
-    this.run?.quit();
+  /** Saves the run in progress as it stands; one that is over is forgotten (its records are its own). */
+  private keepRun() {
+    const { run } = this;
+    if (run instanceof ArcadeRun) keepRun('arcade', run.done() ? undefined : run.save());
+    else if (run instanceof SurvivalRun) keepRun('survival', run.done() ? undefined : run.save());
+  }
+
+  /** Puts the run down: it waits, saved, on the title. */
+  private dropRun() {
     this.run = null;
     this.runKind = null;
+    this.runFight = false;
   }
 
-  /** Quits a run (or training) to the title: the match is left and the run recorded. */
-  private quitRun() {
-    this.endRun();
-    this.leave(true);
-    this.show('title');
+  /** A run given up is gone, so that is asked first. */
+  private async sureToEnd(run: ArcadeRun | SurvivalRun) {
+    const x = await this.ask('End this run?', run instanceof ArcadeRun ? 'The stage you reached goes into your records.' : 'Your streak goes into your records.', [['stay', 'Keep the run', 'big primary'], ['end', 'End run', 'danger']]);
+    return x === 'end' && this.run === run;
+  }
+
+  private async askEndRun() {
+    const { run } = this;
+    if (!run || !(await this.sureToEnd(run))) return;
+    run.quit();
+    this.keepRun();
+    this.leave();
   }
 
   /** A match ended, as the local seat saw it: the records, the run's result, the victory track. */
@@ -1232,8 +1499,10 @@ export class App {
       mode: this.runKind ?? this.mode,
     });
     const run = this.run;
+    this.runFight = false;
     if (run instanceof ArcadeRun) run.recordResult(won);
     else if (run instanceof SurvivalRun) run.recordResult(won, this.survivalHp(seat, me.load));
+    this.keepRun();
     music.play('victory');
   }
 
@@ -1245,17 +1514,18 @@ export class App {
   }
 
   /** The VS card as the match starts: both heroes, names, arena and mode. Presentation only; it takes no input. */
-  private vsSplash(tries = 0) {
-    const s = this.sessions[0];
+  private vsSplash(tries = 0, s = this.sessions[0]) {
     const g = s?.game;
-    if (!s || !g || this.screen !== 'game') return;
+    if (!g || this.sessions[0] !== s || this.screen !== 'game') return;
+    // (a phone still held upright sees it once it is turned)
+    if (this.toTurn) return void window.setTimeout(() => this.vsSplash(tries, s), GATE_POLL);
     const fs = g.fighters(performance.now());
     const mine = fs.find((f) => f.self) ?? fs[0];
     const theirs = fs.find((f) => f !== mine) ?? fs[1];
     // both fighters appear with the first world snapshot: wait a little for them
     if (!mine || !theirs) {
-      if (tries < 40) window.setTimeout(() => this.vsSplash(tries + 1), 50);
-      else this.seenWorld = this.room?.world ?? null;
+      if (tries < 40) window.setTimeout(() => this.vsSplash(tries + 1, s), 50);
+      else this.openFight();
       return;
     }
     const seat = s.roster.get(s.selfId)?.seat ?? -1;
@@ -1263,19 +1533,19 @@ export class App {
     const foe = [...s.roster.values()].find((r) => r.seat >= 0 && r.seat !== seat);
     const arena = ARENAS.find((a) => a.id === s.lobby?.settings.arenaId)?.name ?? 'Arena';
     const modeLabel = this.runKind ? this.label : this.mode === 'practice' ? 'Practice' : this.mode === 'local' ? 'Two players' : undefined;
-    const world = this.room?.world ?? null;
     void showVsSplash(this.ui, {
       p1: { heroId: mine.hero, playerName: me?.name ?? this.profiles[0].name, color: css(colorOf(me?.color ?? this.profiles[0].color)) },
       p2: { heroId: theirs.hero, playerName: foe?.name ?? (this.mode === 'practice' ? 'Bot' : 'Opponent'), color: css(colorOf(foe?.color ?? 1)) },
       arenaName: arena,
       modeLabel,
-    }).then(() => {
-      this.seenWorld = world;
-    });
+    }).then(() => this.sessions[0] === s && this.openFight());
   }
 
   private endGameView() {
+    this.localHold = false;
     this.game?.scene.stop('game');
+    this.rest();
+    this.dropKeyStrip();
     this.hud?.destroy();
     this.hud = null;
     this.touch?.destroy();
@@ -1297,53 +1567,195 @@ export class App {
    */
   private holdLocal(room: Room) {
     const step = room.tick.bind(room);
+    let world = room.world;
+    let held = 0;
     room.tick = () => {
       if (this.localHold) return;
       const w = room.world;
-      // no FIGHT while the match is still loading or behind the VS card (20 s at most, should the card never come)
-      if (w && w !== this.seenWorld && w.tick < INTRO_HOLD_MAX) w.holdIntro(INTRO_HOLD_LEFT);
+      if (w !== world) [world, held] = [w, 0];
+      // no FIGHT while the match is still loading or behind the VS card (40 s at most, should the card never come), nor
+      // before the phone it starts on is turned
+      if (w && w !== this.seenWorld && (this.toTurn || held++ < INTRO_HOLD_MAX)) w.holdIntro(INTRO_HOLD_LEFT);
       step();
     };
   }
 
-  /** The move list opened from a match (the leave card or the training menu): the local match holds still until it closes. */
-  private openMoveList() {
-    this.localHold = true;
-    showMoveList(this.ui, this.profiles[0].load.hero, () => {
-      this.localHold = false;
+  /** A local match that has not begun, on a phone held upright: it waits, its VS card too, until the phone is turned. */
+  private get toTurn() {
+    return document.body.classList.contains('portrait') && this.isLocalMatch() && this.room!.world !== this.seenWorld;
+  }
+
+  /** No match on screen: the frame loop sleeps (nothing of the canvas shows behind a menu), and effects are baked ahead. */
+  private rest() {
+    this.game?.loop.sleep();
+    if (this.game) startPrebake(this.game.scene.getScene('boot'));
+  }
+
+  /** The frame loop runs again, with no time owed and the canvas at the window's size. */
+  private wakeLoop() {
+    const g = this.game!;
+    if (g.loop.running) return;
+    g.scale.dirty = true;
+    g.loop.resetDelta();
+    // (wake() steps once before it returns)
+    g.loop.wake();
+  }
+
+  /**
+   * Holds the local match still, or lets it go on: the room skips its ticks and the frame loop sleeps, so nothing moves,
+   * no press queues up and a paused phone stays cool. Only this device's own match can wait: online ones run on.
+   */
+  private setHold(on: boolean) {
+    if (on === this.localHold || (on && !this.isLocalMatch())) return;
+    this.localHold = on;
+    if (on) return this.game!.loop.sleep();
+    // (whatever was pressed over the card is dropped)
+    for (const p of this.inputs) p.input.read();
+    (this.game!.scene.getScene('game') as GameScene).resync();
+    this.wakeLoop();
+  }
+
+  /** The match runs in this page for this device alone (practice, runs, training, two players). */
+  private isLocalMatch() {
+    return !!this.room && !this.direct && this.mode !== 'online';
+  }
+
+  /** The window changed under a held match: draw one frame at the new size. */
+  private redrawHeld() {
+    const g = this.game;
+    if (!g || !this.localHold) return;
+    // (after Phaser's own resize listener, which clears the canvas)
+    requestAnimationFrame(() => {
+      if (!this.localHold) return;
+      g.events.once('postrender', () => this.localHold && g.loop.sleep());
+      this.wakeLoop();
     });
   }
 
-  private confirmLeave() {
-    // the local match holds still while the card is up; Keep fighting (or the move list's Close) resumes it
-    this.localHold = true;
+  /** Opens the pause card over a local match the player can no longer see or control. */
+  private pauseIfLocal() {
+    if (this.screen === 'game' && this.hud && this.isLocalMatch() && !this.toTurn) this.openPause();
+  }
+
+  /** The move list opened from the training menu: the local match holds still until it closes. */
+  private openMoveList() {
+    this.setHold(true);
+    showMoveList(this.ui, this.profiles[0].load.hero, () => this.setHold(false));
+  }
+
+  /** The pause card. A local match holds still while it is up; the move list and the settings open over it and return to it. */
+  private openPause() {
+    if (this.ui.querySelector('.modal, .ml-overlay')) return;
+    this.setHold(true);
+    const held = this.localHold;
     const el = document.createElement('div');
-    el.className = 'modal';
-    el.innerHTML = `<div class="card"><h3>Leave the duel?</h3><div class="row"><button data-x="stay" class="primary">Keep fighting</button><button data-x="moves">Move list</button><button data-x="go">Leave</button></div></div>`;
+    el.className = 'modal pause';
+    el.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="${held ? 'Paused' : 'Menu'}"><h3>${held ? 'Paused' : 'Menu'}</h3>${held ? '' : '<p>The match keeps running.</p>'}
+      <button data-x="stay" class="big primary">Keep fighting</button>
+      <div class="pause-row"><button data-x="moves">Move list</button><button data-x="settings">Settings</button></div>
+      <button data-x="go" class="danger">Leave match${this.leaveCost()}</button></div>`;
     this.ui.appendChild(el);
+    el.querySelector<HTMLElement>('[data-x="stay"]')!.focus({ preventScroll: true });
     el.addEventListener('click', (e) => {
-      const x = (e.target as HTMLElement).dataset.x;
-      if (x === 'moves') {
-        el.remove();
-        this.openMoveList();
-        return;
-      }
-      if (x === 'go') this.leave();
-      if (x) {
-        el.remove();
-        this.localHold = false;
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-x]');
+      if (!b) return;
+      sfx.play('uiClick');
+      switch (b.dataset.x) {
+        case 'moves':
+          showMoveList(this.ui, this.runLoad().hero, () => {});
+          break;
+        case 'settings':
+          this.openSettingsOver(b);
+          break;
+        case 'go':
+          void this.leaveMatch();
+          break;
+        default:
+          el.remove();
+          this.setHold(false);
       }
     });
+  }
+
+  /** Every round this match needs has been won: only the K.O. is still playing. */
+  private decided(w = this.room?.world) {
+    return !!w && w.phase === 'ko' && Math.max(...w.wins) >= w.settings.wins;
+  }
+
+  /** What leaving the match now does to the run it belongs to: a fight under way and undecided counts as lost. */
+  private leaving(): 'free' | 'loss' | 'end' {
+    const { run } = this;
+    if (!run || !this.runFight || this.room?.world !== this.seenWorld || this.decided()) return 'free';
+    return run instanceof ArcadeRun && run.continues > 0 ? 'loss' : 'end';
+  }
+
+  private leaveCost() {
+    return { free: '', loss: '<small>Counts as a loss</small>', end: '<small>Ends the run</small>' }[this.leaving()];
+  }
+
+  /** Leave match: a run goes on from its own screen (see leaving for what it costs); any other match goes to the title. */
+  private async leaveMatch() {
+    const { run, room } = this;
+    if (!run) return this.leave();
+    const cost = this.leaving();
+    if (cost === 'end' && !(await this.sureToEnd(run))) return;
+    if (this.runFight && this.decided()) {
+      // (the room plays the K.O. out at once and reports the match: onMatchOver)
+      this.localHold = false;
+      while (this.decided()) room!.tick();
+      await new Promise((r) => setTimeout(r));
+    }
+    if (cost !== 'free') run.recordResult(false);
+    this.runFight = false;
+    this.keepRun();
+    this.leave(true);
+    this.afterRunFight();
+  }
+
+  /** A small card over a menu. Resolves with the button pressed; 'stay' is also what Back and Escape press. */
+  private ask(title: string, text: string, buttons: [id: string, label: string, cls: string][]): Promise<string> {
+    const el = document.createElement('div');
+    el.className = 'modal pause ask';
+    el.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p>${esc(text)}</p>
+      ${buttons.map(([id, label, cls]) => `<button data-x="${id}" class="${cls}">${esc(label)}</button>`).join('')}</div>`;
+    this.ui.appendChild(el);
+    const from = document.activeElement;
+    el.querySelector<HTMLElement>('[data-x]')!.focus({ preventScroll: true });
+    return new Promise((done) =>
+      el.addEventListener('click', (e) => {
+        const x = (e.target as HTMLElement).dataset.x;
+        if (!x) return;
+        sfx.play('uiClick');
+        el.remove();
+        if (from instanceof HTMLElement) from.focus({ preventScroll: true });
+        done(x);
+      }),
+    );
+  }
+
+  /** Settings over the pause card. */
+  private openSettingsOver(from: HTMLElement) {
+    const el = document.createElement('div');
+    el.className = 'modal pause-settings';
+    this.ui.appendChild(el);
+    this.settingsUi = this.settingsIn(el, () => {
+      this.settingsUi?.destroy();
+      this.settingsUi = null;
+      el.remove();
+      from.focus({ preventScroll: true });
+    });
+    el.querySelector<HTMLElement>('.back')?.focus({ preventScroll: true });
   }
 
   private leave(silent = false) {
-    // (a silent leave starts another match at once, so a run in progress carries on; a real leave ends it)
-    if (!silent) this.endRun();
+    // (a silent leave starts another match at once, so a run in progress carries on; a real one puts it down)
+    if (!silent) this.dropRun();
+    this.attempt++;
+    clearTimeout(this.endTimer);
     if (this.screen === 'game') this.endGameView();
     this.listener?.stop();
     this.listener = null;
     this.direct = false;
-    this.localHold = false;
     for (const s of this.sessions) s.close();
     this.sessions = [];
     this.room = null;

@@ -1,10 +1,11 @@
 /**
- * The title screen's face-off: two heroes from the roster stand on either side of the menu, breathing in their stance
- * and now and then throwing a combo or their Rift Art at each other, drawn from the same sprite atlases the match uses.
- * Every few bouts a new pair steps in. Stops by itself when its canvases leave the page.
+ * The title screen's face-off: the player's own hero and a rival stand on either side of the menu, breathing in their
+ * stance and now and then throwing a combo or their Rift Art at each other, drawn from the same sprite atlases the match
+ * uses. Every few bouts another rival steps in, one already on the device (a title left open downloads nothing). Stops by
+ * itself when its canvases leave the page.
  */
 import { HERO_COUNT } from '@bladerift/shared';
-import { heroAtlas, type HeroAtlas } from '../render/atlasStore';
+import { heroAtlas, heroesOnDevice, type HeroAtlas } from '../render/atlasStore';
 
 type Atlas = HeroAtlas;
 
@@ -20,28 +21,31 @@ interface Side {
   start: number;
   /** 0..1: fades in a new hero. */
   fade: number;
+  /** What the canvas shows: it is painted again only for another drawing. */
+  shown: string;
 }
 
-export function startTitleShowcase(left: HTMLCanvasElement, right: HTMLCanvasElement) {
-  const sides: Side[] = [left, right].map((cv) => ({ cv, g: cv.getContext('2d')!, a: null, anim: 'idle', start: 0, fade: 0 }));
-  let pair: [number, number] = [0, 9];
+export function startTitleShowcase(left: HTMLCanvasElement, right: HTMLCanvasElement, own: number) {
+  const sides: Side[] = [left, right].map((cv) => ({ cv, g: cv.getContext('2d')!, a: null, anim: 'idle', start: 0, fade: 0, shown: '' }));
+  let rival = -1;
   let bouts = 0;
   let nextMove = performance.now() + 2200;
   let turn = 0;
 
+  const enter = (s: Side, a: Atlas | null) => {
+    s.a = a;
+    s.anim = 'idle';
+    s.start = performance.now();
+    s.fade = 0;
+    s.shown = '';
+  };
+
+  /** A rival at random among those on the device; on a first visit there is none, and one downloads. */
   const pick = async () => {
-    const a = Math.floor(Math.random() * HERO_COUNT);
-    let b = Math.floor(Math.random() * (HERO_COUNT - 1));
-    if (b >= a) b++;
-    pair = [a, b];
-    const [x, y] = await Promise.all([atlas(a), atlas(b)]);
-    sides[0].a = x;
-    sides[1].a = y;
-    for (const s of sides) {
-      s.anim = 'idle';
-      s.start = performance.now();
-      s.fade = 0;
-    }
+    const near = (await heroesOnDevice()).filter((h) => h !== own && h !== rival);
+    if (!near.length && rival >= 0) return;
+    rival = near.length ? near[Math.floor(Math.random() * near.length)] : (own + 1 + Math.floor(Math.random() * (HERO_COUNT - 1))) % HERO_COUNT;
+    enter(sides[1], await atlas(rival));
   };
 
   const size = () => {
@@ -52,13 +56,13 @@ export function startTitleShowcase(left: HTMLCanvasElement, right: HTMLCanvasEle
       if (s.cv.width !== w || s.cv.height !== h) {
         s.cv.width = w;
         s.cv.height = h;
+        s.shown = '';
       }
     }
   };
 
   const draw = (s: Side, now: number, mirror: boolean) => {
     const { g, cv, a } = s;
-    g.clearRect(0, 0, cv.width, cv.height);
     if (!a) return;
     const A = a.meta.anims;
     let def = A[s.anim] ?? A.idle;
@@ -73,9 +77,13 @@ export function startTitleShowcase(left: HTMLCanvasElement, right: HTMLCanvasEle
     const name = s.anim === 'idle' ? def.frames[i % def.frames.length] : def.frames[Math.min(i, def.frames.length - 1)];
     const f = a.meta.frames[name];
     if (!f) return;
+    s.fade = Math.min(1, s.fade + 0.04);
+    const shown = `${f.x},${f.y},${s.fade}`;
+    if (shown === s.shown) return;
+    s.shown = shown;
     // every hero at the roster's shared scale: a hulking beast stands taller than a slight assassin
     const k = (cv.height * 0.62) / (a.meta.base ?? a.meta.native);
-    s.fade = Math.min(1, s.fade + 0.04);
+    g.clearRect(0, 0, cv.width, cv.height);
     g.save();
     g.globalAlpha = s.fade;
     g.imageSmoothingEnabled = true;
@@ -106,7 +114,6 @@ export function startTitleShowcase(left: HTMLCanvasElement, right: HTMLCanvasEle
       nextMove = now + 1600 + Math.random() * 1400;
       if (bouts % 7 === 0) {
         nextMove = now + 2600;
-        for (const x of sides) x.fade = Math.min(x.fade, 1);
         setTimeout(() => void pick(), 1200);
       }
     }
@@ -114,6 +121,10 @@ export function startTitleShowcase(left: HTMLCanvasElement, right: HTMLCanvasEle
     draw(sides[1], now, true);
     requestAnimationFrame(tick);
   };
-  void pick().then(() => requestAnimationFrame(tick));
-  return pair;
+  // (one after the other: on a slow line your own hero is the one a match needs first)
+  void atlas(own).then((a) => {
+    enter(sides[0], a);
+    if (left.isConnected) void pick();
+  });
+  requestAnimationFrame(tick);
 }

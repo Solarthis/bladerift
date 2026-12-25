@@ -1,0 +1,59 @@
+/* How to play (ui/howto.ts): the controls of one device and the rules, side by side; upright, one over the other. Only a
+   card scrolls, and only the long rules need it. */
+.hw-tabs { margin-left: auto; display: flex; gap: 6px; }
+.hw-tabs button { min-width: 84px; padding: 6px 12px; font-size: 14px; color: var(--dim); box-shadow: none; }
+.hw-tabs button.on { color: var(--ink); border-color: var(--line-strong); background: linear-gradient(180deg, rgba(255, 217, 138, 0.22), rgba(233, 166, 58, 0.1)); }
+.howto {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 1080px;
+  max-height: 470px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: var(--gap);
+  font-size: clamp(12px, 3.5vh, 15px);
+  line-height: 1.36;
+}
+.howto > .card { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: clamp(8px, 2.4vh, 18px) clamp(10px, 1.6vw, 20px); }
+.howto ul { margin: 0; padding: 0; list-style: none; }
+.howto li { margin: 0 0 clamp(5px, 1.8vh, 12px); }
+.howto li b, .howto td b { color: var(--gold-hi); }
+.hw-rules { display: flex; flex-direction: column; }
+.hw-more { flex: none; margin-top: auto; align-self: flex-start; }
+
+/* touch: the cluster as the match draws it, and a line for each tile */
+.hw-touch { display: flex; align-items: center; gap: clamp(10px, 1.8vw, 24px); min-height: 100%; }
+.hw-touch.lh { flex-direction: row-reverse; }
+.hw-grid { --t: clamp(44px, min(14vh, 6.6vw), 76px); flex: none; display: grid; grid-template-columns: repeat(3, var(--t)); grid-auto-rows: var(--t); gap: 5px; }
+.hw-touch.lh .hw-grid { direction: rtl; }
+.hw-grid span { position: relative; border-radius: 9px; border: 2px solid rgba(255, 230, 190, 0.28); background: #120c1c center / cover; }
+.hw-grid .hot { border-color: rgba(255, 120, 60, 0.75); }
+.hw-grid b {
+  position: absolute; left: 0; right: 0; top: 2px; font-family: var(--display); font-weight: 400; font-size: 11px; line-height: 1; text-align: center;
+  color: #fff4e0; text-shadow: 0 1px 2px #000, 0 0 4px #000;
+}
+.hw-list { min-width: 0; flex: 1 1 0; }
+.howto .hw-list li { margin: 0; padding: clamp(1px, 0.7vh, 5px) 0; border-bottom: 1px solid var(--line); }
+.howto .hw-list li:last-child { border-bottom: 0; }
+.hw-list b { margin-right: 4px; }
+
+/* keyboard and controller: a table */
+.howto table { width: 100%; border-collapse: collapse; line-height: 1.2; }
+.howto th { color: var(--gold); font-weight: 800; }
+.howto td, .howto th { padding: clamp(1px, 1.1vh - 3px, 6px) 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.howto td:first-child { color: var(--dim); font-weight: 700; white-space: nowrap; }
+.hw-swap { margin-top: clamp(4px, 1.4vh, 12px); }
+.hw-note { margin: clamp(4px, 1.4vh, 12px) 0 0; color: var(--dim); }
+
+@media (max-height: 350px) { .howto { line-height: 1.26; } .hw-grid { --t: 38px; gap: 3px; } .hw-grid b { font-size: 10px; } .howto td, .howto th { padding: 1px 6px; } }
+@media (orientation: portrait) {
+  .hdr:has(.hw-tabs) { flex-wrap: wrap; }
+  .hw-tabs { flex: 1 0 100%; }
+  .hw-tabs button { flex: 1 1 0; }
+  /* (upright the page itself scrolls, when it must) */
+  .howto { flex: none; max-width: 560px; max-height: none; margin-top: 0; grid-template-columns: minmax(0, 1fr); font-size: 14px; }
+  .howto > .card { overflow: visible; }
+  .hw-more { margin-top: 4px; }
+}

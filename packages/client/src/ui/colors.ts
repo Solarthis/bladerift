@@ -30,4 +30,6 @@ export const ACCENTS: { name: string; rgb: number }[] = [
 
 export const colorOf = (v: number) => (isCustom(v) ? customRGB(v) : COLORS[((v % COLORS.length) + COLORS.length) % COLORS.length].rgb);
 export const accentOf = (v: number) => (isCustom(v) ? customRGB(v) : ACCENTS[((v % ACCENTS.length) + ACCENTS.length) % ACCENTS.length].rgb);
+/** The colour a player's name is written in: theirs, lifted toward the ink so the dark ones read (as color-mix does in the CSS). */
+export const nameColor = (rgb: number) => [16, 8, 0].reduce((out, b) => out | (Math.round(((rgb >> b) & 255) * 0.55 + ((0xf4ead8 >> b) & 255) * 0.45) << b), 0);
 export const css = (rgb: number) => '#' + rgb.toString(16).padStart(6, '0');

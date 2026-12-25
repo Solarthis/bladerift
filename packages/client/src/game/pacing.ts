@@ -1,41 +1,30 @@
 /**
- * Frame pacing and adaptive resolution for phones.
- *
- * Pacing: high-refresh screens (Galaxy S2x Ultra, iPhone Pro: 120 Hz) fire requestAnimationFrame every 8.3 ms. Running
- * the whole game that often doubles the work and any frame over budget shows as judder; Phaser's own fps limiter makes
- * it worse there (it accumulates time and alternates 2- and 3-tick frames, ~48 fps). The pacer learns the display
- * interval from the RAF timestamps and runs the game step on whole display frames near 60 fps: every
- * frame at 60 / 90 Hz (halving 90 Hz would judder at 45), every 2nd at 120 / 144 Hz. "High refresh rate" in Settings
- * runs every frame.
- *
- * Resolution: the canvas renders at the device pixel ratio capped at 2. If a device keeps missing frames, the governor
- * steps the render scale down (never below 1.25) - GPU fill rate is what slow phones run out of in a 2D game with
- * full-screen parallax layers. It only steps down, at most every few seconds, so it never oscillates, and the lower
- * scale holds for the session (the device does not get faster); changing the frame-rate setting resets it.
+ * Frame pacing for phones. High-refresh screens (Galaxy S2x Ultra, iPhone Pro: 120 Hz) fire requestAnimationFrame every
+ * 8.3 ms. Running the whole game that often doubles the work and any frame over budget shows as judder; Phaser's own fps
+ * limiter makes it worse there (it accumulates time and alternates 2- and 3-tick frames, ~48 fps). The pacer learns the
+ * display interval from the RAF timestamps and runs the game step on whole display frames near 60 fps: every frame at
+ * 60 / 90 Hz (halving 90 Hz would judder at 45), every 2nd at 120 / 144 Hz. "High refresh rate" in Settings runs every
+ * frame.
  */
 
 const TARGET = 1000 / 60;
-/** Render-scale steps (canvas px per CSS px), from the cap down. */
-const SCALES = [2, 1.75, 1.5, 1.25];
 
 export class FramePacer {
   /** Estimated display refresh interval (ms), from the shortest recent RAF gaps. */
   vsync = TARGET;
   /** Run the game on every display frame (Settings: high refresh rate). */
   full = false;
-  /** Main-thread time of each game step (ms), ring buffer - read by perf tooling and the governor. */
+  /** Main-thread time of each game step (ms), ring buffer (perf tooling). */
   readonly work = new Float32Array(240);
   /** Interval between game steps that ran (ms), ring buffer. */
   readonly gaps = new Float32Array(240);
   steps = 0;
-  /** Called after every game step with the gap since the previous one (ms). */
-  onStep: ((gap: number) => void) | null = null;
   private lastRun = -1;
   private prevTick = -1;
   private readonly deltas = new Float32Array(48);
   private di = 0;
 
-  /** Wrap Phaser's RAF callback (see install()). */
+  /** Wrap Phaser's RAF callback (see installPacer). */
   wrap(cb: (time: number) => void) {
     return (time: number) => this.tick(time, cb);
   }
@@ -63,7 +52,6 @@ export class FramePacer {
     const t0 = performance.now();
     cb(time);
     this.work[i] = performance.now() - t0;
-    this.onStep?.(this.gaps[i]);
   }
 
   /** Summary of the last `n` steps (perf tooling). */
@@ -96,49 +84,4 @@ export function installPacer(loop: { raf: Raf }, pacer: FramePacer) {
   const start = raf.start.bind(raf);
   raf.start = (cb, forceSetTimeOut, delay) => start(pacer.wrap(cb), forceSetTimeOut, delay);
   raf.callback = pacer.wrap(raf.callback);
-}
-
-/**
- * Steps the render scale down when frames keep missing their slot. Feed it every game step; it calls `apply` with the
- * new scale cap (canvas px per CSS px).
- */
-export class ResolutionGovernor {
-  level = 0;
-  private window = 0;
-  private slow = 0;
-  private hold = 0;
-  constructor(private apply: (scale: number) => void) {}
-
-  get scale() {
-    return SCALES[this.level];
-  }
-
-  /** gap: ms since the previous game step; vsync: display interval. */
-  step(gap: number, vsync: number, dt: number) {
-    if (this.hold > 0) {
-      this.hold -= dt;
-      return;
-    }
-    // a step that came more than half a target frame late (counting the display cadence) is a missed slot
-    const late = gap > Math.max(TARGET, vsync) * 1.5 + 1;
-    this.window += dt;
-    if (late) this.slow++;
-    if (this.window < 3) return;
-    const frames = this.window * 60;
-    const missRate = this.slow / Math.max(1, frames);
-    this.window = 0;
-    this.slow = 0;
-    if (missRate > 0.12 && this.level < SCALES.length - 1) {
-      this.level++;
-      this.apply(this.scale);
-      this.hold = 4; // let the new size settle before judging again
-    }
-  }
-
-  /** Settings change (frame rate): start from full resolution again. */
-  reset() {
-    if (this.level === 0) return;
-    this.level = 0;
-    this.apply(this.scale);
-  }
 }

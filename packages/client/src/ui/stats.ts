@@ -211,9 +211,9 @@ export function recordSurvival(heroId: number, wins: number): void {
   save();
 }
 
-/** A copy of the local records. Changing the copy does not change what is stored. */
-export function getStats(): StatsData {
-  return JSON.parse(JSON.stringify(data())) as StatsData;
+/** A match has been finished on this device. */
+export function hasPlayed(): boolean {
+  return Object.keys(data().modes).length > 0;
 }
 
 /** A duration in seconds as "45s", "12m" or "3h 20m"; a dash when there is none. */
@@ -331,7 +331,7 @@ const stars = (clears: number): string =>
     .map((n) => `<i class="${clears >= n ? 'on' : ''}"></i>`)
     .join('')}</span>`;
 
-/** One labelled cell of a hero row. The label shows only on phones, where the columns stack. */
+/** One labelled cell of a hero row. The label shows only on small screens, where each hero is a card. */
 const cell = (cls: string, label: string, value: string, title?: string): string =>
   `<span class="rs-c ${cls}"${title ? ` title="${title}"` : ''}><small>${label}</small><span class="rs-v">${value}</span></span>`;
 
@@ -380,6 +380,8 @@ export function renderStats(root: HTMLElement, onBack: () => void): void {
     .map((t) => `<span>${t}</span>`)
     .join('');
 
+  const idle = HEROES.length - Object.values(d.heroes).filter((h) => h.wins + h.losses > 0).length;
+
   root.innerHTML = `<div class="screen rs-screen">
     <div class="rs-wrap">
       <header class="hdr rs-hdr">
@@ -396,7 +398,8 @@ export function renderStats(root: HTMLElement, onBack: () => void): void {
         <div class="rs-head" aria-hidden="true">${heads}</div>
         <ol class="rs-list">${heroRows(d).map(rowHtml).join('')}</ol>
       </section>
-      <p class="rs-note">Stars: one per full arcade clear, three lit at three clears. Survival is the most wins in one run.</p>
+      ${idle ? `<p class="rs-note rs-unplayed">${idle} ${idle === 1 ? 'hero' : 'heroes'} not played yet</p>` : ''}
+      <p class="rs-note rs-legend">Stars: one per full arcade clear, three lit at three clears. Survival is the most wins in one run.</p>
     </div>
   </div>`;
 

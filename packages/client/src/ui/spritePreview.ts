@@ -29,6 +29,7 @@ export async function animatePreview(cv: HTMLCanvasElement, hero: number) {
   let anim = 'idle';
   let start = performance.now();
   let show = 0;
+  let shown = '';
   const tick = (now: number) => {
     if (!cv.isConnected) return;
     const def = meta.anims[anim] ?? meta.anims.idle;
@@ -47,8 +48,10 @@ export async function animatePreview(cv: HTMLCanvasElement, hero: number) {
     const frames = (meta.anims[anim] ?? def).frames;
     const name = frames[anim === 'idle' ? i % frames.length : Math.min(i, frames.length - 1)];
     const f = meta.frames[name];
-    g.clearRect(0, 0, cv.width, cv.height);
-    if (f) {
+    // (painted again only for another drawing)
+    if (f && name !== shown) {
+      shown = name;
+      g.clearRect(0, 0, cv.width, cv.height);
       g.imageSmoothingEnabled = true;
       const x = cv.width * 0.36 - f.ax * k;
       const y = cv.height * 0.96 - f.ay * k;

@@ -1,7 +1,7 @@
 """Slice the generated art (tools/art-gen/source) into game assets (packages/client/public/assets/art).
 
 Item sheets are grids: each cell is cropped, cleaned (near-transparent alpha dropped) and trimmed to its content.
-Backdrops are resized and saved as JPEG. Platform strips are cut by rows and trimmed.
+Platform strips are cut by rows and trimmed. A None is a cell whose picture the game does not use.
 Usage: python tools/art-gen/slice.py
 """
 import os
@@ -85,19 +85,8 @@ def strips(name, names, width=1024):
         print(n, t.shape[1], 'x', t.shape[0])
 
 
-def backdrop(name, w=1536):
-    img = cv2.imread(os.path.join(SRC, name + '.png'), cv2.IMREAD_COLOR)
-    s = w / img.shape[1]
-    img = cv2.resize(img, (w, round(img.shape[0] * s)), interpolation=cv2.INTER_AREA)
-    cv2.imwrite(os.path.join(OUT, 'bg-' + name + '.jpg'), img, [cv2.IMWRITE_JPEG_QUALITY, 82])
-    print('bg-' + name, img.shape[1], 'x', img.shape[0])
-
-
-grid('weapons', 2, 4, ['w-scythe', 'w-lance', 'w-sword', 'w-hammer', 'w-dagger', 'w-bow', 'w-shield', 'w-arrow'])
-grid('skills', 2, 4, ['s-bomb', 's-frost', 's-trap', 's-blink', 'i-flask', 'i-ember', 's-trap-shut', 'i-ice'])
+grid('skills', 2, 4, ['s-bomb', None, 's-trap', None, None, None, 's-trap-shut', None])
 strips('platforms', ['p-bridge', 'p-embers', 'p-crypt', 'p-grove'])
-for b in ['bridge', 'embers', 'crypt', 'grove']:
-    backdrop(b)
 
 
 def square_icons(name, names, size=160, rows=4):
@@ -115,7 +104,7 @@ def square_icons(name, names, size=160, rows=4):
 
 
 square_icons('icons-abilities', ['i-jump', 'i-roll', 'i-heal', 'i-art', 'a-cleave', 'a-hail', 'a-fang', 'a-thunder',
-                                 'a-flash', 'a-frenzy', 'a-bulwark', 'k-bomb', 'k-frost', 'k-trap', 'k-blink', 'i-attack'])
+                                 'a-flash', 'a-frenzy', 'a-bulwark', None, None, None, None, 'i-attack'])
 square_icons('icons-gear', ['g-sword', 'g-scythe', 'g-lance', 'g-daggers', 'g-hammer', 'g-bow', 'g-shield', 'g-staff',
                             'c-saber', 'c-archer', 'c-lancer', 'c-caster', 'c-assassin', 'c-berserker', 'c-shielder', 'c-blank'])
 # the BLOCK tile: the sheet holds eight takes on the guard, the third is used (the rest are spares)

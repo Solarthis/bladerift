@@ -8,7 +8,7 @@ import { Act } from '@bladerift/shared';
 import type { ViewFighter } from '../net/NetGame';
 import { BODY_CENTRE, hurtLevel, spritePoseFor, STAND_WORLD, type SpriteAtlasMeta, type SpriteCtx, type SpritePose } from './spriteAnim';
 import { heroEnergy } from './fxmap';
-import { atlasLoading, hasAtlas, heroAtlas } from './atlasStore';
+import { atlasFailed, atlasLoading, hasAtlas, heroAtlas } from './atlasStore';
 
 /** How long the motion smear of a swing lingers (seconds). */
 const SMEAR_LIFE = 0.11;
@@ -57,11 +57,23 @@ export function prefetchHeroSprites(hero: number, textures?: Phaser.Textures.Tex
   else void heroAtlas(hero);
 }
 
+/** Drops the atlases of the heroes who are not in the coming match (each takes about 12 MB on the GPU). */
+export function releaseHeroes(textures: Phaser.Textures.TextureManager, keep: number[]) {
+  for (const hero of metas.keys()) {
+    if (keep.includes(hero)) continue;
+    metas.delete(hero);
+    if (textures.exists(texKey(hero))) textures.remove(texKey(hero));
+  }
+}
+
 /** The hero's atlas is still on its way (the scene hides the rig meanwhile). */
 export const spritesPending = (hero: number) => pending.has(hero) || atlasLoading(hero);
 
 /** The hero has an atlas at all (the rig is only for heroes without one, or one whose download failed). */
 export const heroHasSprites = hasAtlas;
+
+/** There is nothing to wait for before showing the hero: its atlas is in, or it has none, or the download failed. */
+export const heroDrawable = (hero: number) => metas.has(hero) || !hasAtlas(hero) || atlasFailed(hero);
 
 /** Already loaded (sync), for the render loop. */
 export const heroSpritesReady = (hero: number) => metas.get(hero) ?? null;
@@ -102,7 +114,7 @@ export class SpriteFighterView {
   private smearFace = 1;
   private readonly energy: number;
 
-  constructor(scene: Phaser.Scene, readonly hero: number, readonly meta: SpriteAtlasMeta, depth = 10) {
+  constructor(private readonly scene: Phaser.Scene, readonly hero: number, readonly meta: SpriteAtlasMeta, depth = 10) {
     this.scale = STAND_WORLD / (meta.base ?? meta.native);
     const first = meta.anims.idle?.frames[0] ?? Object.keys(meta.frames)[0];
     this.smear = scene.add.image(0, 0, texKey(hero), first).setScale(this.scale).setDepth(depth - 0.01).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
@@ -240,7 +252,8 @@ export class SpriteFighterView {
   }
 
   destroy() {
-    this.img.scene?.events.off(Phaser.Scenes.Events.PRE_RENDER, this.preRender, this);
+    // (the scene from the field: a shut-down scene has already taken it from the images)
+    this.scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.preRender, this);
     this.smear.destroy();
     this.img.destroy();
   }

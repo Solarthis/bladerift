@@ -8,7 +8,7 @@
  * progress picks it up.
  */
 import { Btn } from '@bladerift/shared';
-import { prefs } from '../ui/prefs';
+import { buzz, prefs } from '../ui/prefs';
 
 export interface Intent {
   moveX: number;
@@ -152,11 +152,6 @@ function loadKeys() {
   for (const m of Object.values(active)) for (const codes of Object.values(m)) for (const c of codes) GAME_KEYS.add(c);
 }
 
-/** The bindings a scheme uses now (the solo remap included). */
-export function keyBindings(scheme: KeyScheme): KeyMap {
-  return active[scheme];
-}
-
 /** How-to labels for a scheme. A remapped solo action is named from its key codes; the rest keep the hand-written names. */
 export function keyLabels(scheme: KeyScheme): Record<keyof KeyMap, string> {
   const labels = { ...KEY_LABEL[scheme] };
@@ -182,13 +177,15 @@ export const touchLeftHanded = () => controlPrefs().leftHanded;
 // ---------------------------------------------------------------- keyboard, pads, merge
 
 const held = new Set<string>();
+/** A card is over the match (pause, settings, the move list): the keys work its buttons, not the fighter. */
+const cardUp = () => !!document.querySelector('.modal, .ml-overlay');
 let keysBound = false;
 function bindKeys() {
   if (keysBound) return;
   keysBound = true;
   addEventListener('keydown', (e) => {
     const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || cardUp()) return;
     held.add(e.code);
     if (document.body.dataset.screen === 'game' && GAME_KEYS.has(e.code)) {
       e.preventDefault();
@@ -199,7 +196,7 @@ function bindKeys() {
   });
   addEventListener('keyup', (e) => {
     held.delete(e.code);
-    if (document.body.dataset.screen === 'game' && GAME_KEYS.has(e.code)) e.preventDefault();
+    if (document.body.dataset.screen === 'game' && GAME_KEYS.has(e.code) && !cardUp()) e.preventDefault();
   });
   addEventListener('blur', () => held.clear());
 }
@@ -248,14 +245,14 @@ export const PAD = {
 
 /** The gamepad layout for the how-to and settings screens: [action, Xbox button, PlayStation button]. */
 export const PAD_LABELS: [string, string, string][] = [
-  ['Move · crouch', 'Left stick / D-pad', 'Left stick / D-pad'],
+  ['Move and crouch', 'Left stick / D-pad', 'Left stick / D-pad'],
   ['Jump', 'A', 'Cross'],
-  ['Light attack', 'X', 'Square'],
-  ['Heavy attack', 'Y', 'Triangle'],
-  ['Roll / air dash', 'B', 'Circle'],
+  ['Light', 'X', 'Square'],
+  ['Heavy', 'Y', 'Triangle'],
+  ['Dodge', 'B', 'Circle'],
   ['Skill', 'RB', 'R1'],
-  ['Heal flask', 'LB', 'L1'],
-  ['Block · perfect block', 'LT', 'L2'],
+  ['Heal', 'LB', 'L1'],
+  ['Block', 'LT', 'L2'],
   ['Rift Art', 'RT', 'R2'],
   ['Stance', 'R3 / View', 'R3 / Share'],
   ['Pause', 'Start', 'Options'],
@@ -395,18 +392,17 @@ export interface TouchButtonState {
   rift: number;
 }
 
-// square, framed image tiles (the art carries the meaning; the two attacks share the hero's weapon art, so they carry a
-// small caption: the light combo and the heavy strike)
+// square, framed image tiles, each with its name along the top
 const BUTTONS: { id: string; bit: number; label: string; cls: string }[] = [
   { id: 'a', bit: Btn.A, label: 'Light', cls: 'tb-a' },
   { id: 'b', bit: Btn.B, label: 'Heavy', cls: 'tb-b' },
-  { id: 'skill', bit: Btn.Skill, label: '', cls: 'tb-skill' },
-  { id: 'jump', bit: Btn.Jump, label: '', cls: 'tb-jump' },
-  { id: 'roll', bit: Btn.Roll, label: '', cls: 'tb-roll' },
-  { id: 'block', bit: Btn.Block, label: '', cls: 'tb-block' },
-  { id: 'stance', bit: Btn.Stance, label: '', cls: 'tb-stance' },
-  { id: 'heal', bit: Btn.Heal, label: '', cls: 'tb-heal' },
-  { id: 'art', bit: Btn.Special, label: '', cls: 'tb-art' },
+  { id: 'skill', bit: Btn.Skill, label: 'Skill', cls: 'tb-skill' },
+  { id: 'jump', bit: Btn.Jump, label: 'Jump', cls: 'tb-jump' },
+  { id: 'roll', bit: Btn.Roll, label: 'Dodge', cls: 'tb-roll' },
+  { id: 'block', bit: Btn.Block, label: 'Block', cls: 'tb-block' },
+  { id: 'stance', bit: Btn.Stance, label: 'Stance', cls: 'tb-stance' },
+  { id: 'heal', bit: Btn.Heal, label: 'Heal', cls: 'tb-heal' },
+  { id: 'art', bit: Btn.Special, label: 'Rift Art', cls: 'tb-art' },
 ];
 
 /** A tile's column on the 3x3 grid, counted from the right as hud.css places it (mirrored when left-handed). */
@@ -492,7 +488,7 @@ export class TouchSource implements InputSource {
         <i class="sd sd-u"></i><i class="sd sd-d"></i><i class="sd sd-l"></i><i class="sd sd-r"></i>
         <b class="stick-arrow"></b><div class="stick-knob"></div>
       </div></div>
-      <div class="tbuttons">${BUTTONS.map((b) => `<div class="tb ${b.cls}" data-b="${b.id}"><i></i><span>${b.label}</span><em></em></div>`).join('')}</div>
+      <div class="tbuttons">${BUTTONS.map((b) => `<div class="tb ${b.cls}" data-b="${b.id}" role="button" aria-label="${b.label}"><i></i><span class="tb-cap">${b.label}</span><em></em></div>`).join('')}</div>
       <div class="touch-hint" role="note">Tap the art tile when it glows</div>`;
     parent.appendChild(this.root);
     this.zone = this.root.querySelector<HTMLElement>('.stick-zone')!;
@@ -563,7 +559,7 @@ export class TouchSource implements InputSource {
         // .down is full opaque; the inline opacity would hide it, so it is set back on release
         el.style.opacity = '1';
         this.ripple(el, e);
-        navigator.vibrate?.(8);
+        buzz(8);
         e.preventDefault();
       });
       const up = (e: PointerEvent) => this.release(e.pointerId);
@@ -771,16 +767,22 @@ export class TouchSource implements InputSource {
     set('heal', 'assets/art/i-heal.jpg');
     set('block', 'assets/art/i-block.jpg');
     set('stance', s.stanceIcon || 'assets/art/i-stance.jpg');
-    const cd = (id: string, v: number) => this.btnEls.get(id)!.style.setProperty('--cd', String(Math.max(0, Math.min(1, v))));
+    // (a hundredth is finer than the eye here, and a write that changes nothing would still restyle the tile)
+    const put = (id: string, name: '--cd' | '--fill', v: number) => {
+      const el = this.btnEls.get(id)!;
+      const val = (Math.ceil(Math.max(0, Math.min(1, v)) * 100) / 100).toFixed(2);
+      if (el.style.getPropertyValue(name) !== val) el.style.setProperty(name, val);
+    };
+    const cd = (id: string, v: number) => put(id, '--cd', v);
     cd('skill', s.skillCd);
     cd('roll', s.rollCd);
     cd('a', s.reload);
     cd('b', Math.max(s.reload, s.crescent));
     // the Art tile fills from the bottom with the gauge and glows when ready
     const art = this.btnEls.get('art')!;
-    art.style.setProperty('--fill', String(Math.max(0, Math.min(1, s.rift))));
+    put('art', '--fill', s.rift);
     const ready = s.rift >= 1;
-    art.classList.toggle('ready', ready);
+    if (ready !== this.artWasReady) art.classList.toggle('ready', ready);
     this.artReady = ready;
     this.setRest('art');
     // the readout: the charge while it fills, READY once it glows
@@ -790,8 +792,9 @@ export class TouchSource implements InputSource {
     if (ready && !this.artWasReady) this.maybeHint();
     this.artWasReady = ready;
     const heal = this.btnEls.get('heal')!;
-    heal.querySelector('em')!.textContent = String(s.flask);
-    heal.classList.toggle('empty', s.flask <= 0);
+    const flasks = heal.querySelector('em')!;
+    if (flasks.textContent !== String(s.flask)) flasks.textContent = String(s.flask);
+    if (heal.classList.contains('empty') !== s.flask <= 0) heal.classList.toggle('empty', s.flask <= 0);
     this.flaskEmpty = s.flask <= 0;
     this.setRest('heal');
   }

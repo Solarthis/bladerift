@@ -51,7 +51,7 @@
 .hp-pips { flex: none; }
 .hp-bar { height: clamp(18px, calc(var(--u) * 5.2), 30px); }
 .hp-num { font-size: clamp(11px, calc(var(--u) * 2.8), 18px); }
-.hud-round { font-size: clamp(10px, calc(var(--u) * 2.8), 16px); }
+.hud-round { font-size: clamp(11px, calc(var(--u) * 2.8), 16px); }
 .hud-clock { font-size: clamp(26px, calc(var(--u) * 7.5), 52px); }
 
 /* Rift row: the Art icon (lights up when ready), the segmented gauge, the loadout icons */
@@ -101,7 +101,6 @@
 .rift-fill {
   background: linear-gradient(180deg, #e6d2ff, #9a6ae6 55%, #5a2fb0);
   box-shadow: 0 0 8px rgba(176, 122, 255, 0.7);
-  transition: width 0.15s;
 }
 .rift-pct {
   position: absolute;
@@ -112,7 +111,7 @@
   justify-content: center;
   font-family: var(--font);
   font-weight: 800;
-  font-size: clamp(9px, calc(var(--u) * 2.3), 14px);
+  font-size: clamp(11px, calc(var(--u) * 2.3), 14px);
   line-height: 1;
   letter-spacing: 0.6px;
   color: #fff;
@@ -306,8 +305,6 @@
   100% { transform: scale(1.5) rotate(14deg); opacity: 0; }
 }
 .hud-banner.round, .hud-banner.ready { font-size: clamp(34px, calc(var(--u) * 11), 92px); }
-/* a result word from announceResult (PERFECT, TIME OVER, DRAW): white by default, the caller's colour set inline */
-.hud-banner.result { color: #fff; --ol: #2a1430; font-size: clamp(40px, calc(var(--u) * 13), 110px); }
 .hud-banner.round { color: #fff; --ol: #2a1430; }
 .hud-banner.ready { color: #fff3a0; --ol: #3a1a00; }
 .hud-banner.fight { color: #ffd84a; --ol: #4a1000; font-size: clamp(50px, calc(var(--u) * 17), 150px); }
@@ -387,12 +384,13 @@
 /* ------------------------------------------------------------------ cinematic: HUD out of the way */
 /* game/cinematic.ts puts .cinematic on the HUD root during a Rift Art: the panels, clock and menu fade out fast and
    come back slower; the combo counter and the banners (K.O. after an Art finish) stay. */
-.hud > .hp-side, .hud > .hud-mid, .hud > .hud-menu, .hud > .hud-net { transition: opacity 0.25s ease-out, transform 0.25s ease-out; }
+.hud > .hp-side, .hud > .hud-mid, .hud > .hud-menu, .hud > .hud-net, .hud > .key-strip { transition: opacity 0.25s ease-out, transform 0.25s ease-out; }
 .hud.cinematic > .hp-side,
 .hud.cinematic > .hud-mid,
 .hud.cinematic > .hud-vs,
 .hud.cinematic > .hud-menu,
-.hud.cinematic > .hud-net {
+.hud.cinematic > .hud-net,
+.hud.cinematic > .key-strip {
   opacity: 0 !important;
   pointer-events: none;
   transition: opacity 80ms linear, transform 80ms linear;
@@ -405,31 +403,6 @@
   pointer-events: none;
   transition: opacity 0.25s ease-out, transform 0.25s ease-out;
 }
-
-/* ------------------------------------------------------------------ training readout (setTrainingInfo) */
-/* a thin line under the clock inside the top band: damage, the live combo and the best combo; hidden outside training */
-.hud-train {
-  display: none;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 3px;
-  padding-top: 3px;
-  border-top: 1px solid rgba(255, 230, 190, 0.18);
-  font-family: var(--font);
-  font-weight: 800;
-  font-size: clamp(9px, calc(var(--u) * 2.3), 13px);
-  line-height: 1;
-  letter-spacing: 0.6px;
-  color: var(--dim);
-  text-shadow: 0 1px 2px #000;
-  white-space: nowrap;
-  pointer-events: none;
-}
-.hud-train.on { display: flex; }
-.hud-train b { color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; }
-.hud-train .tr-combo { color: #ffd98a; }
-/* narrow landscape phones (667 px wide): the side panels leave little room, so the best combo goes */
-@media (max-width: 760px) { .hud-train .tr-b { display: none; } }
 
 /* ------------------------------------------------------------------ cinematic layers (game/cinematic.ts) */
 /* Under the HUD and the touch controls (first child of #ui), over the game canvas; never takes input. */
@@ -548,6 +521,18 @@
 .cine-flick { inset: 0; background: #fff; opacity: 0; }
 .cine-white { inset: 0; opacity: 0; background: radial-gradient(circle at var(--ax) var(--ay), #fff 0 45%, #fff4dc 100%); }
 
+/* ------------------------------------------------------------------ key strip (ui/keyStrip.ts) */
+.key-strip {
+  position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; padding: 6px 14px; border-radius: 10px;
+  background: rgba(13, 10, 20, 0.62); font: 700 13px var(--font); text-shadow: 0 1px 2px #000;
+}
+.hud > .key-strip { pointer-events: none; }
+.key-strip kbd {
+  display: inline-block; min-width: 22px; margin-right: 6px; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(255, 230, 190, 0.35);
+  background: rgba(255, 240, 210, 0.1); color: var(--gold-hi); font: 400 13px var(--display); text-align: center;
+}
+
 /* ------------------------------------------------------------------ touch: joystick */
 .stick-base { overflow: visible; }
 .stick-arrow {
@@ -634,7 +619,7 @@ html[data-left-handed='true'] .tbuttons {
 .tb-block { right: calc(var(--step) * 2); bottom: var(--step); }
 .tb-stance { right: calc(var(--step) * 2); bottom: calc(var(--step) * 2); }
 /* the stance tile shows the weapon it switches to, with a small swap badge in its corner */
-.tb-stance .tb-badge { position: absolute; left: 3px; top: 3px; width: 36%; height: 36%; border-radius: 50%; background: rgba(8, 6, 14, 0.72) center / cover no-repeat; box-shadow: 0 0 0 1px rgba(255, 216, 120, 0.75); pointer-events: none; }
+.tb-stance .tb-badge { position: absolute; left: 3px; bottom: 3px; width: 36%; height: 36%; border-radius: 50%; background: rgba(8, 6, 14, 0.72) center / cover no-repeat; box-shadow: 0 0 0 1px rgba(255, 216, 120, 0.75); pointer-events: none; }
 .tb-art.ready { border-width: 2px; }
 .tb-art i { filter: grayscale(0.85) brightness(0.5); }
 .tb-art.ready i { filter: none; }

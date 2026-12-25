@@ -13,6 +13,7 @@ phones, tablets and desktops without an app store.
   (`packages/server/src/online.ts`) over WebSocket, with client-side prediction and lag compensation.
 - **Two players, one device:** each player has a key set (below) or a gamepad.
 - **Practice, arcade ladder, survival and training** against bots (easy, normal, hard, and training dummies). All offline.
+  An arcade or survival run is saved as you go: put it down at any time and the title offers to continue it.
 - **LAN host:** one machine on your Wi-Fi runs the server; other devices join by QR code.
 
 ## Fighting
@@ -40,7 +41,17 @@ Solo keys can be remapped in Settings. **Touch:** a floating joystick and a 3×3
 layout in Settings). **Gamepads** (standard Xbox / PlayStation layout): X / Y attacks, A jump, B dodge, RB skill, LB heal,
 LT block, RT Rift Art, right-stick click or View stance, Start pauses. Every menu works with the pad too: d-pad or left stick
 moves, A picks, B goes back, LB / RB change tabs. With two players on one device, the first controller connected is player 1
-and the second player 2; a controller unplugged mid-match pauses a local match, and plugged back in it carries on.
+and the second player 2; a controller unplugged mid-match pauses a local match.
+
+**Pausing and going back:** Escape and the browser's (or phone's) Back go one step back in the menus, as a controller's B
+does, and open the pause card in a match, as its Start does. A local match also pauses by itself when the page is hidden or
+the phone is turned upright. An online match keeps running.
+
+## Christmas
+
+From 1 December through 5 January (the device's own date) the title gets a garland, snow and Santa, he flies past after a
+win, and the arenas are dressed too: garlands, snow on stone and branch, and snow in the air behind the fighters. It ends by
+itself; Settings > Video switches it off. `?xmas=1` or `?xmas=0` in the address stands in for the calendar.
 
 ## Running it
 
@@ -51,8 +62,10 @@ npm install          # all workspaces
 npm run dev          # client dev server
 npx vitest run       # test suite
 npm run typecheck    # shared, server and client
+npm run check        # the gate CI runs: rules, types, tests, simulations, a client build
+npm run check:ui     # the browser checks, on a dev server of their own (needs Playwright's Chromium)
 npm run build        # client (packages/client/dist) and server bundles
-npm run server       # LAN host on port 7350, with a QR code for players to scan
+npm run server       # LAN host on port 7360, with a QR code for players to scan
 ```
 
 The online server needs `VITE_ONLINE_URL` at build time (`packages/client/.env.production`); without it the Play
@@ -68,19 +81,22 @@ online button stays hidden. See `docs/online-server.md`.
 | `npx tsx tools/presssim.ts [--stance]` | no attack press is ever lost |
 | `npx tsx tools/fuzzsim.ts` | bug hunt: stuck states, bounds, runaway projectiles |
 | `node tools/touchcheck.mjs` | touch tiles and the joystick on a phone viewport (dev server) |
-| `node tools/viewportcheck.mjs` | phone and desktop layouts, iPhone home-screen app (gates every deploy) |
+| `node tools/viewportcheck.mjs` | phone and desktop layouts, upright menus, iPhone home-screen app (gates every deploy) |
+| `node tools/flowcheck.mjs` | how matches start, pause, end and start again; Escape and Back; saved runs; the Christmas theme (dev server) |
+
+The last three take `--url=` for a server already running; `npm run check:ui` runs them all by itself.
 
 ## Project layout
 
 ```
 packages/
   shared/   Deterministic duel core: fighters, heroes, weapons, bots, world, wire protocol (tests in test/)
-  client/   Vite + Phaser 4 PWA: game, input, net, render (sprite atlases), ui, audio; vendored PixelFX
+  client/   Vite + Phaser 4 PWA: game, input, net, render (sprite atlases), ui, audio, season; vendored PixelFX
   server/   LAN host (main.ts) and online room server (online.ts)
 art/        Sprite production: character bibles, generated sheets, the animation library
 tools/      Sprite and icon pipelines (Codex image generation + slicing), audio build, sims and checks
 deploy/     Static deploy script for the live site (needs the maintainer's SSH alias; no keys in the repo)
-docs/       Design notes, deploy and online server guides, licensing
+docs/       Architecture, design, deploy and online server guides, licensing
 .claude/    Claude Code project files (dev-server launch config, the impartial-critic review skill)
 ```
 

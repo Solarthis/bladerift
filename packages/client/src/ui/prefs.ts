@@ -3,8 +3,8 @@
  * possible.
  *
  * The saved blob carries a schema version (`v`). A blob without one is v1 (the first settings: master volume, shake,
- * vibration, faceMove, highRefresh, fullscreen, damageNumbers). Loading a v1 blob keeps every value it had; the keys
- * added since start at their defaults. Unknown or malformed values are replaced by defaults on load, so the rest of
+ * vibration, highRefresh, fullscreen). Loading a v1 blob keeps every value it had; the keys added since start at their
+ * defaults, and a key no longer in use is dropped. Unknown or malformed values are replaced by defaults on load, so the rest of
  * the game can trust every field.
  */
 
@@ -16,14 +16,10 @@ export const KEY_ACTIONS: readonly KeyAction[] = ['left', 'right', 'down', 'jump
 export type Quality = 'high' | 'low';
 
 export interface Prefs {
-  /** Floating damage numbers on hits you deal. */
-  damageNumbers: boolean;
   /** Screen shake strength 0..1 (explosions, hits, recoil). */
   shake: number;
   /** Phone vibration on bursts, hits and shield cracks. */
   haptics: boolean;
-  /** When not aiming, your soldier turns to face the way you run (touch). */
-  faceMove: boolean;
   /** Run the game on every display frame on 90-144 Hz screens (otherwise paced to ~60 fps: even, cooler, longer battery). */
   highRefresh: boolean;
   /** Go fullscreen (and lock landscape) on the first tap of a match where the browser allows it (Android). */
@@ -36,13 +32,10 @@ export interface Prefs {
   sfxVol: number;
   /** Announcer and voice channel 0..1 (times master): round calls, KO, win lines. */
   voiceVol: number;
-  /** Graphics quality (default high). 'low' caps the render scale at the governor's middle step and trims effects. */
+  /** Graphics quality (default high). 'low' trims effects. */
   quality: Quality;
-  /**
-   * Set by reportRenderScale() when the frame governor dropped the render scale on this phone. Settings then offers
-   * 'low'. It never changes `quality` by itself.
-   */
-  qualityHint: boolean;
+  /** The Christmas theme, in its season (season/season.ts). */
+  festive: boolean;
   /** Touch controls size multiplier 0.8..1.3. */
   touchScale: number;
   /** Touch controls opacity 0.3..1. */
@@ -59,16 +52,12 @@ export interface Prefs {
 /** Schema version written with the blob (see the header comment). */
 const VERSION = 2;
 const KEY = 'bladerift.prefs';
-/** Render scale at or below which a phone counts as struggling (the governor's middle step). */
-const LOW_SCALE = 1.5;
 const MAX_CODES = 3;
 const CODE = /^[A-Za-z0-9]{1,24}$/;
 
 const DEFAULTS: Prefs = {
-  damageNumbers: true,
   shake: 1,
   haptics: true,
-  faceMove: true,
   highRefresh: false,
   fullscreen: true,
   volume: 0.8,
@@ -76,7 +65,7 @@ const DEFAULTS: Prefs = {
   sfxVol: 0.8,
   voiceVol: 0.9,
   quality: 'high',
-  qualityHint: false,
+  festive: true,
   touchScale: 1,
   touchOpacity: 0.85,
   leftHanded: false,
@@ -115,10 +104,8 @@ function keysOf(x: unknown): Prefs['keys'] {
 function normalize(src: unknown): Prefs {
   const p = (src && typeof src === 'object' ? src : {}) as Record<string, unknown>;
   return {
-    damageNumbers: bool(p.damageNumbers, DEFAULTS.damageNumbers),
     shake: num(p.shake, 0, 1, DEFAULTS.shake),
     haptics: bool(p.haptics, DEFAULTS.haptics),
-    faceMove: bool(p.faceMove, DEFAULTS.faceMove),
     highRefresh: bool(p.highRefresh, DEFAULTS.highRefresh),
     fullscreen: bool(p.fullscreen, DEFAULTS.fullscreen),
     volume: num(p.volume, 0, 1, DEFAULTS.volume),
@@ -126,7 +113,7 @@ function normalize(src: unknown): Prefs {
     sfxVol: num(p.sfxVol, 0, 1, DEFAULTS.sfxVol),
     voiceVol: num(p.voiceVol, 0, 1, DEFAULTS.voiceVol),
     quality: p.quality === 'low' ? 'low' : 'high',
-    qualityHint: bool(p.qualityHint, DEFAULTS.qualityHint),
+    festive: bool(p.festive, DEFAULTS.festive),
     touchScale: num(p.touchScale, 0.8, 1.3, DEFAULTS.touchScale),
     touchOpacity: num(p.touchOpacity, 0.3, 1, DEFAULTS.touchOpacity),
     leftHanded: bool(p.leftHanded, DEFAULTS.leftHanded),
@@ -198,21 +185,12 @@ export function withKeyOverrides(base: Record<KeyAction, string[]>): Record<KeyA
   return out;
 }
 
-/**
- * Frame governor hook (game/pacing.ts): call with the render scale after each step down. At or below the middle step
- * this phone could not hold frame rate at full size, so Settings suggests Low.
- */
-export function reportRenderScale(scale: number) {
-  const p = prefs();
-  if (scale <= LOW_SCALE && !p.qualityHint && p.quality !== 'low') setPref('qualityHint', true);
-}
-
 /** Fullscreen is possible here (Android Chrome / desktop; iPhone Safari has no element fullscreen). */
 export const canFullscreen = () => !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
 
 /**
- * On a touch device: enter fullscreen and lock landscape (needs a user gesture: called from the Practice / Join /
- * Start taps). The address bar no longer takes space and edge swipes stop pulling the page.
+ * On a touch device: enter fullscreen and lock landscape (needs a user gesture: called on the taps of a match). The
+ * address bar no longer takes space and edge swipes stop pulling the page.
  */
 export function enterFullscreen() {
   if (!prefs().fullscreen || !canFullscreen() || document.fullscreenElement || !matchMedia('(pointer: coarse)').matches) return;

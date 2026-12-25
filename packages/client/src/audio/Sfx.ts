@@ -18,11 +18,8 @@ import { getAudioContext, samples, SFX_VOLUME_DEFAULT, type SampleName } from '.
 import { prefs } from '../ui/prefs';
 
 export type SfxName =
-  | 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper' | 'rocket' | 'explosion' | 'grenadeThrow' | 'grenadeBounce'
-  | 'reload' | 'dryFire' | 'pickupWeapon' | 'pickupHealth' | 'pickupGrenade' | 'hit' | 'headshot' | 'hurt' | 'death'
-  | 'kill' | 'jetStart' | 'spawn' | 'uiClick' | 'uiHover' | 'matchStart' | 'matchEnd' | 'countdown' | 'impact'
-  | 'swing' | 'punch' | 'railgun' | 'launcher' | 'shieldHit' | 'shieldBreak' | 'pickupShield'
-  | 'flagTake' | 'flagCap' | 'flagReturn' | 'flagDrop' | 'zoneClose'
+  | 'explosion' | 'grenadeThrow' | 'reload' | 'pickupHealth' | 'hit' | 'death' | 'kill' | 'spawn' | 'uiClick' | 'uiHover'
+  | 'matchStart' | 'matchEnd' | 'impact' | 'swing' | 'railgun' | 'launcher' | 'shieldHit' | 'shieldBreak'
   // a fighter landing on the ground after a jump or a fall (sample 'land' only; the synth is a soft thump)
   | 'land'
   // Rift Arts (one per ArtId, see ART_SOUNDS) and the duel's strike / landing events
@@ -38,7 +35,9 @@ export type SfxName =
   | 'dodgeBeast' | 'dodgeFog' | 'dodgeCharge' | 'dodgeShadow' | 'dodgeShield'
   // each hero's signature special, one sound per SkillId (SKILL_SOUNDS)
   | 'specLion' | 'specEmber' | 'specGate' | 'specRune' | 'specChain' | 'specStars' | 'specInk' | 'specDirk' | 'specFan'
-  | 'specTerror' | 'specScalpel' | 'specCharge' | 'specHound' | 'specShield';
+  | 'specTerror' | 'specScalpel' | 'specCharge' | 'specHound' | 'specShield'
+  // sleigh bells (the Christmas theme)
+  | 'bells';
 
 /** The dodge sound for each hero (DODGES index = hero id). */
 export const DODGE_SOUNDS: readonly SfxName[] = [
@@ -98,35 +97,20 @@ const DRIVE_CURVE = makeDriveCurve(3.2);
 
 /** Per-name concurrency caps keep busy firefights from turning into mush. */
 const VOICE_CAPS: Partial<Record<SfxName, number>> = {
-  pistol: 6,
-  smg: 6,
-  rifle: 5,
-  shotgun: 4,
-  sniper: 3,
-  rocket: 4,
   explosion: 5,
   grenadeThrow: 4,
-  grenadeBounce: 5,
   impact: 6,
   swing: 4,
-  punch: 5,
   hit: 8,
-  headshot: 6,
-  hurt: 4,
   death: 4,
   kill: 4,
   reload: 4,
-  dryFire: 5,
-  pickupWeapon: 3,
   pickupHealth: 3,
-  pickupGrenade: 3,
   spawn: 4,
-  jetStart: 3,
   uiClick: 4,
   uiHover: 3,
   matchStart: 2,
   matchEnd: 2,
-  countdown: 3,
   starfall: 2,
   chains: 2,
   slam: 2,
@@ -141,12 +125,11 @@ const MAX_VOICES = 32;
  * and the audio thread ran every layer live. Three noise variants each; until baked, sounds play live.
  */
 const BAKED: readonly SfxName[] = [
-  'pistol', 'smg', 'rifle', 'shotgun', 'sniper', 'rocket', 'explosion', 'grenadeBounce', 'hit', 'headshot', 'impact',
-  'punch', 'swing', 'shieldHit', 'railgun', 'launcher', 'hurt', 'dryFire', 'grenadeThrow',
+  'explosion', 'hit', 'impact', 'swing', 'shieldHit', 'railgun', 'launcher', 'grenadeThrow',
 ];
 const BAKE_VARIANTS = 3;
 /** Small per-play pitch wobble on baked sounds so repeats never sound identical. */
-const BAKE_JITTER: Partial<Record<SfxName, number>> = { smg: 0.06, pistol: 0.03, rifle: 0.025, hit: 0.04, impact: 0.05 };
+const BAKE_JITTER: Partial<Record<SfxName, number>> = { hit: 0.04, impact: 0.05 };
 
 const FULL_DISTANCE = 300;
 const SILENT_DISTANCE = 1600;
@@ -158,17 +141,13 @@ const SILENT_DISTANCE = 1600;
  */
 const SAMPLE_LAYERS: Partial<Record<SfxName, { sample: SampleName; synth: number }>> = {
   hit: { sample: 'hitLight', synth: 0.35 },
-  headshot: { sample: 'hitCrit', synth: 0.4 },
   impact: { sample: 'hitHeavy', synth: 0.35 },
-  punch: { sample: 'hitLight', synth: 0.4 },
-  hurt: { sample: 'hitHeavy', synth: 0.5 },
   slam: { sample: 'hitHeavy', synth: 0.4 },
   shieldHit: { sample: 'block', synth: 0.35 },
   dodgeShield: { sample: 'parry', synth: 0.4 },
   swing: { sample: 'whoosh', synth: 0.35 },
   crescent: { sample: 'whooshHeavy', synth: 0.4 },
   blink: { sample: 'whoosh', synth: 0.5 },
-  jetStart: { sample: 'whoosh', synth: 0.6 },
   dodgeLion: { sample: 'whoosh', synth: 0.6 },
   dodgeVault: { sample: 'whoosh', synth: 0.6 },
   dodgeGate: { sample: 'whoosh', synth: 0.6 },
@@ -230,11 +209,6 @@ export class Sfx {
   private baked = new Map<SfxName, { bufs: AudioBuffer[]; reverb: number }>();
   /** While baking: the offline context the synth builds into, and what spawn() reported. */
   private baking: { ctx: OfflineAudioContext; reverb: number } | null = null;
-
-  private jetLevel = 0;
-  private jetGain: GainNode | null = null;
-  private jetRumble: GainNode | null = null;
-  private jetFilter: BiquadFilterNode | null = null;
 
   /** When each recorded layer last started, keyed by name (+ "+" for positional): the 30 ms burst guard for samples. */
   private lastSample = new Map<string, number>();
@@ -381,47 +355,26 @@ export class Sfx {
 
   private synth(name: SfxName, opts: PlayOpts): void {
     switch (name) {
-      case 'pistol': this.sPistol(opts); break;
-      case 'smg': this.sSmg(opts); break;
-      case 'rifle': this.sRifle(opts); break;
-      case 'shotgun': this.sShotgun(opts); break;
-      case 'sniper': this.sSniper(opts); break;
-      case 'rocket': this.sRocket(opts); break;
       case 'explosion': this.sExplosion(opts); break;
       case 'grenadeThrow': this.sGrenadeThrow(opts); break;
       case 'swing': this.sSwing(opts); break;
       case 'crescent': this.sCrescent(opts); break;
-      case 'punch': this.sPunch(opts); break;
-      case 'grenadeBounce': this.sGrenadeBounce(opts); break;
       case 'reload': this.sReload(opts); break;
-      case 'dryFire': this.sDryFire(opts); break;
-      case 'pickupWeapon': this.sPickupWeapon(opts); break;
       case 'pickupHealth': this.sPickupHealth(opts); break;
-      case 'pickupGrenade': this.sPickupGrenade(opts); break;
       case 'hit': this.sHit(opts); break;
-      case 'headshot': this.sHeadshot(opts); break;
       case 'kill': this.sKill(opts); break;
-      case 'hurt': this.sHurt(opts); break;
       case 'death': this.sDeath(opts); break;
-      case 'jetStart': this.sJetStart(opts); break;
       case 'spawn': this.sSpawn(opts); break;
       case 'uiClick': this.sUiClick(opts); break;
       case 'uiHover': this.sUiHover(opts); break;
       case 'land': this.sLand(opts); break;
       case 'matchStart': this.sMatchStart(opts); break;
       case 'matchEnd': this.sMatchEnd(opts); break;
-      case 'countdown': this.sCountdown(opts); break;
       case 'impact': this.sImpact(opts); break;
       case 'railgun': this.sRailgun(opts); break;
       case 'launcher': this.sLauncher(opts); break;
       case 'shieldHit': this.sShieldHit(opts); break;
       case 'shieldBreak': this.sShieldBreak(opts); break;
-      case 'pickupShield': this.sPickupShield(opts); break;
-      case 'flagTake': this.sFlagTake(opts); break;
-      case 'flagCap': this.sFlagCap(opts); break;
-      case 'flagReturn': this.sFlagReturn(opts); break;
-      case 'flagDrop': this.sFlagDrop(opts); break;
-      case 'zoneClose': this.sZoneClose(opts); break;
       case 'artRadiant': this.sArtRadiant(opts); break;
       case 'artSerpent': this.sArtSerpent(opts); break;
       case 'artAbyss': this.sArtAbyss(opts); break;
@@ -471,20 +424,13 @@ export class Sfx {
       case 'specCharge': this.sSpecCharge(opts); break;
       case 'specHound': this.sSpecHound(opts); break;
       case 'specShield': this.sSpecShield(opts); break;
+      case 'bells': this.sBells(opts); break;
     }
   }
 
   /** A Rift Art was unleashed: its own sound (ArtId index), so every Art reads differently at a glance. */
   playArt(art: number, opts: PlayOpts = {}): void {
     this.play(ART_SOUNDS[art] ?? 'artRadiant', opts);
-  }
-
-  /** Continuous jetpack loop for the local player; 0 = off. */
-  setJet(intensity: number): void {
-    const level = clamp01(intensity);
-    if (level === this.jetLevel) return;
-    this.jetLevel = level;
-    this.applyJet(level, false);
   }
 
   // ---------------------------------------------------------------------------
@@ -523,8 +469,6 @@ export class Sfx {
     reverbOut.connect(this.compressor);
     this.compressor.connect(this.master);
     this.master.connect(ctx.destination);
-
-    this.initJet(ctx);
   }
 
   private makeNoiseBuffer(ctx: AudioContext, seconds: number, pink: boolean): AudioBuffer {
@@ -564,77 +508,6 @@ export class Sfx {
       }
     }
     return buffer;
-  }
-
-  /** The jetpack loop is created once and gain-ramped; sources never restart mid-game. */
-  private initJet(ctx: AudioContext): void {
-    if (!this.mix || !this.white) return;
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.white;
-    noise.loop = true;
-
-    const highpass = ctx.createBiquadFilter();
-    highpass.type = 'highpass';
-    highpass.frequency.value = 110;
-
-    const lowpass = ctx.createBiquadFilter();
-    lowpass.type = 'lowpass';
-    lowpass.frequency.value = 900;
-    lowpass.Q.value = 0.8;
-
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    noise.connect(highpass);
-    highpass.connect(lowpass);
-    lowpass.connect(gain);
-    gain.connect(this.mix);
-    noise.start();
-
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.value = 6.3;
-    const lfoDepth = ctx.createGain();
-    lfoDepth.gain.value = 190;
-    lfo.connect(lfoDepth);
-    lfoDepth.connect(lowpass.frequency);
-    lfo.start();
-
-    const rumble = ctx.createGain();
-    rumble.gain.value = 0;
-    const low = ctx.createOscillator();
-    low.type = 'sine';
-    low.frequency.value = 46;
-    const low2 = ctx.createOscillator();
-    low2.type = 'triangle';
-    low2.frequency.value = 69;
-    low.connect(rumble);
-    low2.connect(rumble);
-    rumble.connect(this.mix);
-    low.start();
-    low2.start();
-
-    this.jetGain = gain;
-    this.jetRumble = rumble;
-    this.jetFilter = lowpass;
-    this.applyJet(this.jetLevel, true);
-  }
-
-  private applyJet(level: number, immediate: boolean): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.jetGain || !this.jetRumble || !this.jetFilter) return;
-    const now = ctx.currentTime;
-    const target = level * 0.17;
-    const rumbleTarget = level * 0.12;
-    const cutoff = 620 + level * 1750;
-    if (immediate) {
-      this.jetGain.gain.value = target;
-      this.jetRumble.gain.value = rumbleTarget;
-      this.jetFilter.frequency.value = cutoff;
-    } else {
-      this.jetGain.gain.setTargetAtTime(target, now, 0.09);
-      this.jetRumble.gain.setTargetAtTime(rumbleTarget, now, 0.11);
-      this.jetFilter.frequency.setTargetAtTime(cutoff, now, 0.12);
-    }
   }
 
   private installResumeHandlers(): void {
@@ -685,7 +558,7 @@ export class Sfx {
     }
     // the same sound starting again within 30 ms is not heard as a separate sound: skip it before building any nodes
     // (bursts - pellets, several hits in one frame - built whole graphs only to steal them). Your own sounds and
-    // positional ones never block each other (a distant LMG must not mute your rifle).
+    // positional ones never block each other (a distant hit must not mute yours).
     const pos = opts.x !== undefined && opts.y !== undefined;
     for (let i = this.voices.length - 1; i >= 0; i--) {
       const v = this.voices[i];
@@ -923,71 +796,6 @@ export class Sfx {
   // Weapons
   // ---------------------------------------------------------------------------
 
-  private sPistol(o: PlayOpts): void {
-    const v = this.spawn('pistol', o, 0.4, 0.12);
-    if (!v) return;
-    const t = v.t;
-    this.noise(v, t, 0.07, 0.85, 3200, 700, 'bandpass', 0.001, 0.9, 2.2);
-    this.tone(v, t, 0.11, 'square', 540, 130, 0.28, 0.001, 2.4);
-    this.tone(v, t, 0.17, 'sine', 180, 55, 0.55);
-    this.noise(v, t, 0.018, 0.3, 8000, 6000, 'highpass', 0.001, 0.7, 1.2);
-  }
-
-  private sSmg(o: PlayOpts): void {
-    const v = this.spawn('smg', o, 0.26, 0.06);
-    if (!v) return;
-    // Slight per-shot pitch drift keeps sustained bursts from sounding identical.
-    v.pitch *= 0.94 + Math.random() * 0.12;
-    const t = v.t;
-    this.noise(v, t, 0.045, 0.55, 2800, 1600, 'bandpass', 0.001, 1.3, 1.4);
-    this.tone(v, t, 0.05, 'square', 760, 300, 0.16, 0.001, 1.8);
-    this.tone(v, t, 0.08, 'sine', 230, 100, 0.22);
-  }
-
-  private sRifle(o: PlayOpts): void {
-    const v = this.spawn('rifle', o, 0.55, 0.12);
-    if (!v) return;
-    const t = v.t;
-    this.noise(v, t, 0.12, 0.8, 1900, 420, 'bandpass', 0.001, 0.8, 2.6);
-    this.tone(v, t, 0.2, 'square', 210, 55, 0.3, 0.001, 3);
-    this.tone(v, t, 0.28, 'sine', 95, 40, 0.65, 0.002, 1.4);
-    this.noise(v, t, 0.035, 0.45, 6000, 4200, 'highpass', 0.001, 0.7, 1.4);
-  }
-
-  private sShotgun(o: PlayOpts): void {
-    const v = this.spawn('shotgun', o, 1.1, 0.24);
-    if (!v) return;
-    const t = v.t;
-    this.noise(v, t, 0.9, 0.62, 2800, 240, 'lowpass', 0.002, 0.7, 2.8, this.pink!);
-    this.noise(v, t, 0.09, 0.9, 1600, 700, 'bandpass', 0.001, 0.7, 2.4);
-    this.tone(v, t, 0.45, 'sine', 120, 32, 0.8, 0.002, 1.8);
-    this.tone(v, t, 0.18, 'triangle', 220, 70, 0.25, 0.001, 1.2);
-  }
-
-  private sSniper(o: PlayOpts): void {
-    const v = this.spawn('sniper', o, 1.4, 0.5);
-    if (!v) return;
-    const t = v.t;
-    this.noise(v, t, 0.03, 1, 5000, 3000, 'highpass', 0.0005, 0.7, 1.5);
-    this.tone(v, t, 0.18, 'square', 420, 90, 0.3, 0.001, 3);
-    this.tone(v, t, 0.3, 'sine', 140, 42, 0.7, 0.001, 1.5);
-    // Discrete slap-back echoes across the arena, on top of the reverb send.
-    this.noise(v, t + 0.11, 0.16, 0.2, 1800, 450, 'bandpass', 0.002, 0.9, 1.2);
-    this.tone(v, t + 0.11, 0.2, 'sine', 120, 60, 0.16);
-    this.noise(v, t + 0.26, 0.22, 0.12, 1200, 300, 'bandpass', 0.003, 0.8);
-    this.noise(v, t + 0.48, 0.28, 0.06, 800, 220, 'lowpass', 0.01, 0.6);
-  }
-
-  private sRocket(o: PlayOpts): void {
-    const v = this.spawn('rocket', o, 0.9, 0.15);
-    if (!v) return;
-    const t = v.t;
-    this.noise(v, t, 0.7, 0.5, 400, 2600, 'bandpass', 0.05, 1.1, 1.2, this.pink!);
-    this.noise(v, t, 0.12, 0.5, 3000, 1400, 'highpass', 0.003, 0.7, 1.4);
-    this.tone(v, t, 0.55, 'sawtooth', 80, 210, 0.18, 0.06, 1.5);
-    this.tone(v, t, 0.3, 'sine', 60, 120, 0.25, 0.03);
-  }
-
   /** Railgun: an electric charge whine snapping into a sharp crack and a deep thump. */
   private sRailgun(o: PlayOpts): void {
     const v = this.spawn('railgun', o, 1.2, 0.45);
@@ -1029,76 +837,6 @@ export class Sfx {
     this.noise(v, t, 0.25, 0.7, 8000, 2500, 'highpass', 0.0005, 0.6, 1.8);
     for (let i = 0; i < 4; i++) this.tone(v, t + i * 0.035, 0.22, 'sine', 2400 - i * 380, 900 - i * 120, 0.18, 0.001);
     this.tone(v, t, 0.3, 'sine', 300, 90, 0.35, 0.002, 1.2);
-  }
-
-  private sPickupShield(o: PlayOpts): void {
-    const v = this.spawn('pickupShield', o, 0.6, 0.3);
-    if (!v) return;
-    const t = v.t;
-    this.tone(v, t, 0.4, 'sine', 520, 1560, 0.22, 0.01);
-    this.tone(v, t + 0.05, 0.35, 'triangle', 780, 2080, 0.12, 0.01);
-    this.noise(v, t, 0.3, 0.12, 5000, 9000, 'highpass', 0.02, 0.7);
-  }
-
-  // ---- Capture the Flag announcements (played centred: they concern everyone) ----
-
-  /** A flag was taken: a bright two-tone alarm. */
-  private sFlagTake(o: PlayOpts): void {
-    const v = this.spawn('flagTake', o, 0.9, 0.3);
-    if (!v) return;
-    const t = v.t;
-    for (let i = 0; i < 3; i++) {
-      const at = t + i * 0.16;
-      this.tone(v, at, 0.13, 'square', i % 2 ? 660 : 880, i % 2 ? 660 : 880, 0.09, 0.004);
-      this.tone(v, at, 0.13, 'triangle', i % 2 ? 1320 : 1760, i % 2 ? 1320 : 1760, 0.05, 0.004);
-    }
-    this.noise(v, t, 0.08, 0.1, 4000, 2500, 'bandpass', 0.002, 1);
-  }
-
-  /** A capture: a rising major fanfare. */
-  private sFlagCap(o: PlayOpts): void {
-    const v = this.spawn('flagCap', o, 1.8, 0.45);
-    if (!v) return;
-    const t = v.t;
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((f, i) => {
-      this.tone(v, t + i * 0.09, 0.5 + (i === 3 ? 0.7 : 0), 'sawtooth', f, f, 0.1, 0.008, 1.4);
-      this.tone(v, t + i * 0.09, 0.45 + (i === 3 ? 0.6 : 0), 'triangle', f * 2, f * 2, 0.04, 0.008);
-    });
-    this.tone(v, t, 1.3, 'sine', 130.81, 130.81, 0.22, 0.02);
-    this.noise(v, t + 0.27, 0.6, 0.12, 9000, 5000, 'highpass', 0.01, 0.7);
-  }
-
-  /** A flag went home: a soft falling chime. */
-  private sFlagReturn(o: PlayOpts): void {
-    const v = this.spawn('flagReturn', o, 0.9, 0.4);
-    if (!v) return;
-    const t = v.t;
-    this.tone(v, t, 0.5, 'sine', 1318.5, 1318.5, 0.14, 0.004);
-    this.tone(v, t + 0.11, 0.6, 'sine', 987.77, 987.77, 0.14, 0.004);
-    this.tone(v, t + 0.22, 0.7, 'triangle', 659.25, 659.25, 0.1, 0.006);
-  }
-
-  /** A carrier fell and dropped the flag: a dull thud and a low tone. */
-  private sFlagDrop(o: PlayOpts): void {
-    const v = this.spawn('flagDrop', o, 0.6, 0.25);
-    if (!v) return;
-    const t = v.t;
-    this.tone(v, t, 0.3, 'sine', 180, 70, 0.4, 0.002, 1);
-    this.tone(v, t + 0.04, 0.35, 'triangle', 392, 293.66, 0.08, 0.004);
-    this.noise(v, t, 0.12, 0.3, 900, 300, 'lowpass', 0.002, 0.8);
-  }
-
-  /** The shrinking zone starts closing: a low two-sweep siren with a rumble. */
-  private sZoneClose(o: PlayOpts): void {
-    const v = this.spawn('zoneClose', o, 1.4, 0.4);
-    if (!v) return;
-    const t = v.t;
-    for (let i = 0; i < 2; i++) {
-      this.tone(v, t + i * 0.45, 0.42, 'sawtooth', 220, 440, 0.08, 0.02, 1.2);
-      this.tone(v, t + i * 0.45, 0.42, 'sine', 110, 220, 0.12, 0.02);
-    }
-    this.noise(v, t, 1.0, 0.1, 400, 120, 'lowpass', 0.05, 0.8);
   }
 
   private sExplosion(o: PlayOpts): void {
@@ -1154,28 +892,6 @@ export class Sfx {
     this.noise(v, t + 0.06, 0.3, 0.22, 5200, 2600, 'bandpass', 0.03, 1.4, 0.8);
   }
 
-  /** Melee hit: a meaty low thump with a slap on top. */
-  private sPunch(o: PlayOpts): void {
-    const v = this.spawn('punch', o, 0.3, 0.06);
-    if (!v) return;
-    v.pitch *= 0.9 + Math.random() * 0.2;
-    const t = v.t;
-    this.tone(v, t, 0.16, 'sine', 160, 55, 0.7, 0.001, 1.4);
-    this.noise(v, t, 0.05, 0.55, 2200, 900, 'bandpass', 0.001, 1.2, 1.4);
-    this.tone(v, t, 0.04, 'square', 520, 240, 0.14, 0.001, 1.6);
-  }
-
-  private sGrenadeBounce(o: PlayOpts): void {
-    const v = this.spawn('grenadeBounce', o, 0.25, 0.12);
-    if (!v) return;
-    v.pitch *= 0.95 + Math.random() * 0.1;
-    const t = v.t;
-    this.noise(v, t, 0.02, 0.25, 6200, 4200, 'bandpass', 0.0005, 3, 0.8);
-    this.tone(v, t, 0.09, 'triangle', 2200, 1750, 0.24);
-    this.tone(v, t, 0.06, 'square', 3400, 2600, 0.1);
-    this.tone(v, t + 0.012, 0.12, 'sine', 3100, 2900, 0.12);
-  }
-
   private sImpact(o: PlayOpts): void {
     const v = this.spawn('impact', o, 0.2, 0.05);
     if (!v) return;
@@ -1199,16 +915,6 @@ export class Sfx {
     this.tone(v, t, 0.05, 'square', 900, 400, 0.12, 0.001, 1.8);
   }
 
-  private sHeadshot(o: PlayOpts): void {
-    const v = this.spawn('headshot', o, 0.7, 0.24);
-    if (!v) return;
-    const t = v.t;
-    this.noise(v, t, 0.03, 0.4, 6000, 4500, 'highpass', 0.0005, 0.7, 1.2);
-    this.tone(v, t, 0.3, 'sine', 1700, 2450, 0.32, 0.001);
-    this.tone(v, t, 0.22, 'sine', 2600, 2500, 0.18, 0.001);
-    this.tone(v, t + 0.01, 0.5, 'sine', 1210, 1180, 0.1, 0.002);
-  }
-
   private sKill(o: PlayOpts): void {
     const v = this.spawn('kill', o, 0.8, 0.3);
     if (!v) return;
@@ -1220,15 +926,6 @@ export class Sfx {
     this.tone(v, t, 0.5, 'sine', 330, 660, 0.1, 0.01);
   }
 
-  private sHurt(o: PlayOpts): void {
-    const v = this.spawn('hurt', o, 0.45, 0.08);
-    if (!v) return;
-    const t = v.t;
-    this.tone(v, t, 0.24, 'sine', 150, 45, 0.7, 0.002, 1.4);
-    this.tone(v, t, 0.08, 'square', 120, 70, 0.14, 0.001, 1.2);
-    this.noise(v, t, 0.14, 0.32, 700, 200, 'lowpass', 0.002, 0.7, 1.4, this.pink!);
-  }
-
   private sDeath(o: PlayOpts): void {
     const v = this.spawn('death', o, 1.1, 0.2);
     if (!v) return;
@@ -1237,15 +934,6 @@ export class Sfx {
     this.tone(v, t, 0.8, 'triangle', 220, 55, 0.3, 0.005);
     this.tone(v, t + 0.12, 0.4, 'sine', 80, 40, 0.35);
     this.noise(v, t, 0.55, 0.16, 900, 150, 'lowpass', 0.01, 0.7, 0.8, this.pink!);
-  }
-
-  private sDryFire(o: PlayOpts): void {
-    const v = this.spawn('dryFire', o, 0.15, 0.05);
-    if (!v) return;
-    const t = v.t;
-    this.noise(v, t, 0.012, 0.28, 4200, 3000, 'highpass', 0.0005, 0.7, 0.6);
-    this.tone(v, t, 0.03, 'square', 1400, 300, 0.1, 0.0005);
-    this.tone(v, t, 0.05, 'sine', 220, 120, 0.12);
   }
 
   private sReload(o: PlayOpts): void {
@@ -1265,16 +953,6 @@ export class Sfx {
     this.tone(v, t + 0.35, 0.16, 'triangle', 1550, 1850, 0.05, 0.003);
   }
 
-  private sPickupWeapon(o: PlayOpts): void {
-    const v = this.spawn('pickupWeapon', o, 0.45, 0.2);
-    if (!v) return;
-    const t = v.t;
-    this.noise(v, t, 0.14, 0.28, 2600, 1800, 'bandpass', 0.002, 4, 0.8);
-    this.tone(v, t, 0.18, 'triangle', 1100, 1500, 0.2, 0.002);
-    this.tone(v, t + 0.03, 0.2, 'triangle', 1650, 2200, 0.14, 0.002);
-    this.noise(v, t + 0.05, 0.1, 0.18, 4400, 3200, 'bandpass', 0.002, 3);
-  }
-
   private sPickupHealth(o: PlayOpts): void {
     const v = this.spawn('pickupHealth', o, 0.8, 0.4);
     if (!v) return;
@@ -1286,16 +964,6 @@ export class Sfx {
     this.tone(v, t, 0.45, 'sine', 261.63, 523.25, 0.08, 0.05);
   }
 
-  private sPickupGrenade(o: PlayOpts): void {
-    const v = this.spawn('pickupGrenade', o, 0.45, 0.2);
-    if (!v) return;
-    const t = v.t;
-    this.noise(v, t, 0.05, 0.28, 3200, 2400, 'bandpass', 0.001, 3, 0.8);
-    this.tone(v, t, 0.12, 'triangle', 880, 1180, 0.2, 0.002);
-    this.tone(v, t + 0.06, 0.2, 'triangle', 1320, 1760, 0.14, 0.002);
-    this.tone(v, t, 0.16, 'sine', 220, 330, 0.14, 0.003);
-  }
-
   private sSpawn(o: PlayOpts): void {
     const v = this.spawn('spawn', o, 1.1, 0.5);
     if (!v) return;
@@ -1304,15 +972,6 @@ export class Sfx {
     this.tone(v, t + 0.05, 0.6, 'sine', 900, 1500, 0.08, 0.18);
     this.tone(v, t, 0.8, 'triangle', 300, 600, 0.06, 0.22);
     this.noise(v, t, 0.45, 0.1, 1200, 4200, 'bandpass', 0.2, 1.5);
-  }
-
-  private sJetStart(o: PlayOpts): void {
-    const v = this.spawn('jetStart', o, 0.5, 0.15);
-    if (!v) return;
-    const t = v.t;
-    this.noise(v, t, 0.38, 0.38, 300, 1450, 'bandpass', 0.02, 0.8, 1.2, this.pink!);
-    this.tone(v, t, 0.32, 'sine', 60, 115, 0.28, 0.03);
-    this.tone(v, t + 0.02, 0.2, 'triangle', 130, 220, 0.1, 0.02);
   }
 
   private sUiClick(o: PlayOpts): void {
@@ -1890,13 +1549,21 @@ export class Sfx {
     this.noise(v, t + 0.45, 0.1, 0.2, 4000, 2000, 'highpass', 0.001, 1);
   }
 
-  private sCountdown(o: PlayOpts): void {
-    const v = this.spawn('countdown', o, 0.3, 0.1);
+  /** Sleigh bells: three shakes of a harness, then two notes of a small bell. */
+  private sBells(o: PlayOpts): void {
+    const v = this.spawn('bells', o, 1.9, 0.45);
     if (!v) return;
     const t = v.t;
-    this.tone(v, t, 0.14, 'square', 880, 880, 0.14, 0.002);
-    this.tone(v, t, 0.14, 'sine', 1760, 1760, 0.07, 0.002);
-    this.noise(v, t, 0.02, 0.08, 5000, 4000, 'highpass', 0.001, 0.7);
+    [0, 0.17, 0.34].forEach((at, i) => {
+      for (const f of [2510, 3170, 4230, 5480]) this.tone(v, t + at + Math.random() * 0.012, 0.22, 'sine', f, f, 0.035 - i * 0.004, 0.002);
+      this.noise(v, t + at, 0.07, 0.05, 7200, 6200, 'bandpass', 0.002, 2);
+    });
+    // (a bell's partials are not whole multiples: hum, strike note, the bright one that dies first)
+    [[0.52, 1318.5], [0.72, 1568]].forEach(([at, f]) => {
+      this.tone(v, t + at, 1.1, 'sine', f, f, 0.1, 0.002);
+      this.tone(v, t + at, 0.7, 'sine', f * 2.76, f * 2.76, 0.035, 0.002);
+      this.tone(v, t + at, 0.3, 'sine', f * 5.4, f * 5.4, 0.014, 0.001);
+    });
   }
 }
 

@@ -8,8 +8,10 @@ effects library (MIT), and a recorded **audio pack** of CC0 and CC-BY 4.0 sounds
 | Content | Source of truth | How it was made |
 |---|---|---|
 | Heroes (portraits, sprite sheets, character bibles) | `art/characters/h*`, `packages/client/public/assets/characters` | Original designs, made for this project with AI image tools and the `tools/sprites` pipeline. The heroes take archetypes and legendary or historical names only; no franchise designs, likenesses or ability names are copied |
-| Arenas and stage effects | `art/arenas`, `packages/client/src/render/arena.ts`, `render/stageFx/` | Original, drawn in code and from project art |
-| UI illustrations, icons, app icon | `packages/client/src/ui/art.ts`, `art-src/icon.svg` | Inline SVG authored in code |
+| Arenas and stage effects | `art/arenas`, `packages/client/public/assets/art` (`wall-*`, `floor-*`, `p-*`, `pillar-*`), `packages/client/src/render/arena.ts`, `packages/client/src/render/stageFx/` | Original, drawn in code and from project art; the lobby's small cards (`wall-*-s.jpg`) are the same walls scaled down by `tools/arena/install.py` |
+| Icons, cut-ins, thrown items and relics | `tools/art-gen/source`, `packages/client/public/assets/art` | Original, made for this project with AI image tools and sliced by `tools/art-gen` |
+| App icon | `packages/client/art-src/icon.svg` | SVG authored in code |
+| Christmas theme (Santa, garland, snow, the dressed arenas, bells) | `packages/client/src/season/` | Original, drawn in code, so it is MIT like the rest of the code; the bells are synthesized in `packages/client/src/audio/Sfx.ts` |
 | Synthesized sound effects | `packages/client/src/audio/Sfx.ts` | Synthesized at runtime with the Web Audio API, used where no recorded sample fits |
 
 ## PixelFX (third-party, MIT)
@@ -79,7 +81,7 @@ Commercial use and embedding in apps/web pages are permitted under OFL 1.1.
 | Package | License | Use |
 |---|---|---|
 | phaser 4 | MIT | Rendering engine |
-| ws | MIT | LAN server WebSockets |
+| ws | MIT | LAN and online server WebSockets |
 | qrcode | MIT | Join QR codes |
 | vite, vite-plugin-pwa, workbox | MIT | Build, service worker |
 | @resvg/resvg-js | MPL-2.0 | Build-time SVG rasterization only (not shipped) |

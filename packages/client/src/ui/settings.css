@@ -87,7 +87,7 @@
   flex: 1 1 auto;
   min-width: 0;
   width: 100%;
-  height: 28px;
+  height: 44px;
   margin: 0;
   accent-color: var(--gold);
   background: none;
@@ -115,7 +115,7 @@
   overflow: hidden;
 }
 .st .st-seg button {
-  min-height: 40px;
+  min-height: 44px;
   min-width: 76px;
   padding: 6px 14px;
   border: 0;
@@ -127,7 +127,7 @@
 .st .st-seg button + button { border-left: 1px solid var(--line); }
 .st .st-seg button.on { background: linear-gradient(180deg, #ffd98a, #e9a93a); color: #2a1406; }
 
-/* notes: the frame-rate suggestion, a blocked key */
+/* a note: a blocked key */
 .st .st-note {
   display: flex;
   align-items: center;
@@ -141,7 +141,6 @@
   font-size: 13px;
   font-weight: 700;
 }
-.st .st-note button { flex: none; min-height: 38px; padding: 6px 12px; }
 
 /* ------------------------------------------------------------------ keyboard remap */
 .st .st-binds { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
@@ -168,7 +167,7 @@
 .st .st-bind.wait .st-bkey { font-size: 14px; font-weight: 800; color: var(--gold-hi); }
 .st .st-bind small { font-size: 11px; font-weight: 600; color: var(--dim); }
 .st .st-actions { display: flex; justify-content: flex-end; margin: 10px 0 6px; }
-.st .st-actions button { min-height: 40px; font-size: 14px; }
+.st .st-actions button { min-height: 44px; font-size: 14px; }
 
 /* ------------------------------------------------------------------ touch preview */
 .st .st-pv {
@@ -207,8 +206,8 @@
 .st .st-pv-grid {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(3, calc(44px * var(--touch-scale, 1)));
-  grid-auto-rows: calc(44px * var(--touch-scale, 1));
+  grid-template-columns: repeat(3, calc(52px * var(--touch-scale, 1)));
+  grid-auto-rows: calc(52px * var(--touch-scale, 1));
   gap: 4px;
   opacity: var(--touch-opacity, 0.85);
 }
@@ -219,10 +218,12 @@
   border: 1px solid rgba(255, 230, 190, 0.25);
   background: rgba(255, 255, 255, 0.1);
   font-family: var(--display);
-  font-size: calc(11px * var(--touch-scale, 1));
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
   color: var(--ink);
 }
-.st .st-pv-grid span.empty { border: 0; background: none; }
+.st .st-pv.lh .st-pv-grid { direction: rtl; }
 
 /* ------------------------------------------------------------------ game tab: about row */
 .st .st-card .update-btn.inline { flex: none; }

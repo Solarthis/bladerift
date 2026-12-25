@@ -123,8 +123,8 @@
 .tr-cell { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .tr-cell span {
   font-family: var(--display);
-  font-size: clamp(7px, calc(var(--u) * 1.9), 10px);
-  letter-spacing: 1px;
+  font-size: 11px;
+  letter-spacing: 0.5px;
   color: var(--dim);
   line-height: 1;
 }
@@ -160,20 +160,20 @@
   -webkit-tap-highlight-color: transparent;
 }
 .tr-tab {
-  min-height: clamp(20px, calc(var(--u) * 5.6), 30px);
-  padding: 2px clamp(8px, calc(var(--u) * 2.4), 14px);
+  min-height: 32px;
+  padding: 2px clamp(10px, calc(var(--u) * 2.4), 14px);
   border-radius: 6px;
   border: 1px solid var(--line-strong);
   background: rgba(10, 8, 16, 0.82);
   color: var(--gold-hi);
   font-family: var(--display);
-  font-size: clamp(9px, calc(var(--u) * 2.6), 13px);
+  font-size: 13px;
   letter-spacing: 0.8px;
   cursor: pointer;
 }
 .tr-tab.open { background: rgba(60, 40, 10, 0.9); }
 .tr-menu {
-  width: clamp(132px, calc(var(--u) * 36), 196px);
+  width: 196px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -186,7 +186,7 @@
 .tr-menu[hidden] { display: none; }
 .tr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .tr-menu button {
-  min-height: clamp(20px, calc(var(--u) * 5.6), 30px);
+  min-height: 36px;
   padding: 2px 4px;
   border-radius: 5px;
   border: 1px solid var(--line);
@@ -194,7 +194,7 @@
   color: var(--ink);
   font-family: var(--font);
   font-weight: 800;
-  font-size: clamp(10px, calc(var(--u) * 2.8), 14px);
+  font-size: 13px;
   line-height: 1.1;
   cursor: pointer;
 }
@@ -207,3 +207,9 @@
 }
 .tr-wide { width: 100%; }
 .tr-rift { font-variant-numeric: tabular-nums; }
+
+/* a very short screen: three to a row, so the open menu still ends above the pause button */
+@media (max-height: 360px) {
+  .tr-menu { width: 204px; padding: 5px; }
+  .tr-grid { grid-template-columns: repeat(3, 1fr); }
+}

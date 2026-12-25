@@ -1,4 +1,4 @@
-import { ARTS, classOf, FIGHTER, GameEvent, hasCrescent, heroClass, heroOf, isRanged, RIFT, RosterEntry, SKILLS, slotFor, WEAPONS } from '@bladerift/shared';
+import { ARTS, FIGHTER, GameEvent, hasCrescent, heroClass, heroOf, isRanged, RIFT, RosterEntry, SKILLS, slotFor, WEAPONS } from '@bladerift/shared';
 import type { NetGame, ViewFighter } from '../net/NetGame';
 import { colorOf, css } from './colors';
 import { artIconOf, skillIcon, weaponIcon } from './icons';
@@ -28,8 +28,6 @@ const INTRO_ROUND = 0.5;
 const TICK_RATE = 60;
 /** The super gauge's notch: EX from half, MAX when full (reference: a LEVEL badge per super stock). */
 const RIFT_EX = 0.5;
-/** How long a centre-screen result word (announceResult) holds. */
-const RESULT_MS = 1600;
 
 interface Combo {
   n: number;
@@ -72,8 +70,20 @@ interface VsSide {
   name: HTMLElement;
 }
 
+// Writes that would change nothing are skipped, so a quiet frame restyles nothing.
 const setText = (el: HTMLElement, text: string) => {
   if (el.textContent !== text) el.textContent = text;
+};
+const setClass = (el: HTMLElement, name: string, on: boolean) => {
+  if (el.classList.contains(name) !== on) el.classList.toggle(name, on);
+};
+const widths = new WeakMap<HTMLElement, number>();
+/** `k` 0..1, in steps of half a percent, never empty while something is left. */
+const setWidth = (el: HTMLElement, k: number) => {
+  const w = Math.ceil(k * 200) / 2;
+  if (widths.get(el) === w) return;
+  widths.set(el, w);
+  el.style.width = `${w}%`;
 };
 
 /** The in-match overlay: both fighters along the top band, round wins, the clock, the status and the banners. */
@@ -88,11 +98,6 @@ export class Hud {
   private vsSides: [VsSide, VsSide];
   private vsKey = '';
   private net: HTMLElement;
-  /** The training readout under the clock (setTrainingInfo). */
-  private train: HTMLElement;
-  private trainDmg: HTMLElement;
-  private trainCombo: HTMLElement;
-  private trainBest: HTMLElement;
   private bannerUntil = 0;
   private bannerKey = '';
   private combo: [Combo, Combo] = [
@@ -122,8 +127,7 @@ export class Hud {
     </div>`;
     const combo = (cls: string) => `<div class="combo-big ${cls}"><b class="cb-n" data-n="2">2</b><span class="cb-l">HITS!</span></div>`;
     const vsSide = (cls: string) => `<div class="hud-vs-side ${cls}"><b class="hud-vs-name"></b></div>`;
-    const train = `<div class="hud-train"><span>DMG <b class="tr-dmg">0</b></span><span class="tr-c">COMBO <b class="tr-combo">0</b></span><span class="tr-b">BEST <b class="tr-best">0</b></span></div>`;
-    this.root.innerHTML = `${side('left')}<div class="hud-mid"><div class="hud-round"></div><div class="hud-clock">90</div>${train}</div>${side('right')}
+    this.root.innerHTML = `${side('left')}<div class="hud-mid"><div class="hud-round"></div><div class="hud-clock">90</div></div>${side('right')}
       <div class="hud-vs">${vsSide('l')}<span class="hud-vs-x">VS</span>${vsSide('r')}</div>
       <button class="hud-menu" aria-label="Menu">II</button>
       ${combo('left')}${combo('right')}
@@ -171,10 +175,6 @@ export class Hud {
     this.round = this.root.querySelector('.hud-round')!;
     this.banner = this.root.querySelector('.hud-banner')!;
     this.net = this.root.querySelector('.hud-net')!;
-    this.train = this.root.querySelector('.hud-train')!;
-    this.trainDmg = this.root.querySelector('.tr-dmg')!;
-    this.trainCombo = this.root.querySelector('.tr-combo')!;
-    this.trainBest = this.root.querySelector('.tr-best')!;
     this.root.querySelector('.hud-menu')!.addEventListener('click', () => this.onMenu?.());
   }
 
@@ -213,11 +213,11 @@ export class Hud {
       // the red trail catches up a moment after a hit
       if (s.trailHp < hp) s.trailHp = hp;
       else s.trailHp = Math.max(hp, s.trailHp - max * 0.5 * dt);
-      s.bar.style.width = (hp / max) * 100 + '%';
-      s.trail.style.width = (s.trailHp / max) * 100 + '%';
+      setWidth(s.bar, hp / max);
+      setWidth(s.trail, s.trailHp / max);
       setText(s.hpText, String(Math.ceil(hp)));
-      s.root.classList.toggle('low', hp < max * 0.25);
-      s.root.classList.toggle('mid', hp >= max * 0.25 && hp < max * 0.5);
+      setClass(s.root, 'low', hp < max * 0.25);
+      setClass(s.root, 'mid', hp >= max * 0.25 && hp < max * 0.5);
       // a hit flashes the bar (the animation restarts on every drop)
       if (hp < s.lastHp - 0.5) {
         s.root.classList.remove('hit');
@@ -229,44 +229,44 @@ export class Hud {
       // (the weapon in hand: a stance weapon that shoots, like Cu Chulainn's darts, builds heat too)
       const wIn = f ? WEAPONS[f.weapons[slotFor(0, f.stance ?? 0)]] : undefined;
       const ranged = !!wIn && isRanged(wIn);
-      s.root.classList.toggle('ranged', ranged);
+      setClass(s.root, 'ranged', ranged);
       if (ranged && f) {
-        s.heatFill.style.width = Math.min(1, f.heat / FIGHTER.heatMax) * 100 + '%';
-        s.heat.classList.toggle('over', f.reload);
+        setWidth(s.heatFill, Math.min(1, f.heat / FIGHTER.heatMax));
+        setClass(s.heat, 'over', f.reload);
       }
       // the Sun Crescent: the same strip in gold, refilling while it recharges and brimming when B will throw it
       const crescent = !!f && hasCrescent(f);
-      s.root.classList.toggle('crescent', crescent);
+      setClass(s.root, 'crescent', crescent);
       if (crescent && f) {
         const k = f.reload ? 1 - Math.max(0, f.heat - FIGHTER.heatReady) / (FIGHTER.crescentHeat - FIGHTER.heatReady) : 1;
-        s.heatFill.style.width = k * 100 + '%';
-        s.heat.classList.toggle('ready', !f.reload);
+        setWidth(s.heatFill, k);
+        setClass(s.heat, 'ready', !f.reload);
       }
 
       // the super gauge: a % below half; EX from half (the first half glows); MAX when full
       const rift = f ? Math.min(1, f.rift / RIFT.max) : 0;
       const ready = rift >= 1;
       const ex = !ready && rift >= RIFT_EX;
-      s.rift.style.width = rift * 100 + '%';
-      s.riftWrap.classList.toggle('ready', ready);
-      s.riftWrap.classList.toggle('ex', ex);
-      s.artWrap.classList.toggle('ready', ready);
+      setWidth(s.rift, rift);
+      setClass(s.riftWrap, 'ready', ready);
+      setClass(s.riftWrap, 'ex', ex);
+      setClass(s.artWrap, 'ready', ready);
       setText(s.riftPct, ex || ready ? '' : `${Math.floor(rift * 100)}%`);
       setText(s.riftLvl, ready ? 'MAX' : ex ? 'EX' : '');
-      s.riftLvl.classList.toggle('on', ex || ready);
-      s.riftLvl.classList.toggle('max', ready);
+      setClass(s.riftLvl, 'on', ex || ready);
+      setClass(s.riftLvl, 'max', ready);
 
-      s.chips.forEach((el, i) => el.classList.toggle('on', !!f && !!f[CHIPS[i].k]));
+      s.chips.forEach((el, i) => setClass(el, 'on', !!f && !!f[CHIPS[i].k]));
 
       // the count lingers a moment after the chain ends, then slides away
       const c = this.combo[seat];
       if (c.n && now - c.t > COMBO_GAP_MS) c.n = 0;
-      if (now - c.t > COMBO_HOLD_MS) s.combo.classList.remove('on');
+      if (now - c.t > COMBO_HOLD_MS) setClass(s.combo, 'on', false);
     }
 
     const t = Math.ceil(g.timeLeft);
     setText(this.clock, String(t));
-    this.clock.classList.toggle('hurry', g.phase === 'fight' && t <= 10);
+    setClass(this.clock, 'hurry', g.phase === 'fight' && t <= 10);
     const roundText = `ROUND ${g.round}`;
     setText(this.round, roundText);
 
@@ -275,14 +275,14 @@ export class Hud {
     const left = g.phaseLeft / TICK_RATE;
     // (the menus' portrait VS splash plays at the start of a match; the band card only between rounds)
     const vsOn = intro && left > INTRO_VS && g.round > 1;
-    this.vs.classList.toggle('on', vsOn);
-    this.mid.classList.toggle('away', vsOn);
+    setClass(this.vs, 'on', vsOn);
+    setClass(this.mid, 'away', vsOn);
     if (vsOn) this.fillVs(fighters);
     if (intro && !vsOn) {
       const round = left > INTRO_ROUND;
       this.showBanner(round ? roundText : 'READY', 300, round ? 'round' : 'ready');
     }
-    if (now > this.bannerUntil) this.banner.classList.remove('on');
+    if (now > this.bannerUntil) setClass(this.banner, 'on', false);
 
     const ping = Math.round(rtt);
     const netText = g.local ? '' : `${ping} ms`;
@@ -372,40 +372,18 @@ export class Hud {
   }
 
   /**
-   * A big centre-screen word for the lead to call (PERFECT, TIME OVER, DRAW): the same slam-in as the other banners,
-   * in `color` (any CSS colour) when given, else white.
-   */
-  announceResult(text: string, color?: string) {
-    this.showBanner(text, RESULT_MS, 'result', undefined, true, '', color);
-  }
-
-  /**
    * Fades the HUD out (true) or back in (false): the panels, clock, combo counter, VS band, pause button and ping.
-   * The banners stay up, so a K.O. or announceResult still reads over a hidden HUD (the K.O. slow-mo).
+   * The banners stay up, so a K.O. still reads over a hidden HUD (the K.O. slow-mo).
    */
   setHidden(hidden: boolean) {
     this.root.classList.toggle('faded', hidden);
   }
 
-  /**
-   * The training readout under the clock: total damage, the live combo and the best combo this session.
-   * `null` hides it.
-   */
-  setTrainingInfo(info: { damage: number; combo: number; maxCombo: number } | null) {
-    this.train.classList.toggle('on', !!info);
-    if (!info) return;
-    setText(this.trainDmg, String(Math.round(info.damage)));
-    setText(this.trainCombo, String(info.combo));
-    setText(this.trainBest, String(info.maxCombo));
-  }
-
   /** A comic slam-in banner (ui/hud.css: scale-in with overshoot, a light ring and rays behind it); `sub` is a small second line. */
-  private showBanner(text: string, ms: number, cls: string, accent?: number, fresh = false, sub = '', color?: string) {
+  private showBanner(text: string, ms: number, cls: string, accent?: number, fresh = false, sub = '') {
     const b = this.banner;
     if (accent === undefined) b.style.removeProperty('--ac');
     else b.style.setProperty('--ac', css(accent));
-    if (color === undefined) b.style.removeProperty('color');
-    else b.style.color = color;
     const className = `hud-banner on ${cls}`;
     const key = `${text}|${sub}`;
     if (fresh || this.bannerKey !== key || b.className !== className) {

@@ -15,6 +15,7 @@ import { buildCostume, Costume, CostumeStyle, CW, CH, CX, CY, INK, newCostume } 
 // @ts-expect-error - plain JS module (the Bladerift fork of the PixelFX rig)
 import { registerWeapon, renderHero, SCALE } from './heroRig.js';
 import { modelOf } from './models/index';
+import { drawnBox, packShelves, type Box } from './packFrames';
 
 export { CW, CH, INK, newCostume };
 export type { Costume, CostumeStyle };
@@ -365,16 +366,19 @@ function giveTex(scene: Phaser.Scene, tex: Phaser.Textures.CanvasTexture) {
 // ------------------------------------------------------------------ baked effects
 //
 // A one-shot effect with the same options always draws the same frames (its randomness is seeded), so it is rendered
-// once, in the background, one frame per game frame, into one sprite sheet per layer (each frame in its own cell, the
-// effect's own frame size); every later instance plays frames from the sheet. Loops (their particles run on), per-number
-// text and very large effects stay live.
+// once, in the background, a few frames per game frame, then packed into one sprite sheet per layer (only the drawn part
+// of each frame); every later instance plays frames from the sheet. Loops (their particles run on) and very large
+// effects stay live.
 
-/** Largest frame (px) that is baked, and the most a single effect may take (px, both layers). */
+/** Largest frame (px) that is baked, and the most pixels a single effect may render per layer. */
 const BAKE_MAX_FRAME = 80000;
-const BAKE_MAX_PIXELS = 3000000;
-/** All baked sheets together (px, both layers): about 40 MB of GPU memory at most. */
-const BAKE_MAX_TOTAL = 10000000;
-const SHEET_MAX = 4096;
+const BAKE_MAX_PIXELS = 4000000;
+/** A frame over this takes a slow phone as long to paint as a game frame: such an effect is baked only between matches. */
+const BAKE_BIG_FRAME = 30000;
+/** An effect over this many (they play sped up) keeps every second frame. */
+const BAKE_HALF_PIXELS = 3000000;
+/** All baked sheets together (px): about 60 MB of GPU memory, and room for one more effect to finish. */
+const BAKE_MAX_TOTAL = 16000000;
 const FADE = 0.3;
 const BLANK_KEY = 'fx-blank';
 
@@ -424,6 +428,13 @@ const bakes = new Map<FxModule, Map<string, Baked | 'pending' | 'none'>>();
 let bakedPixels = 0;
 let sheetSerial = 0;
 
+/** The drawn part of each frame of a layer (null: nothing drawn), then the sheet they are packed into. */
+interface BakeLayer {
+  cuts: ({ box: Box; img: ImageData } | null)[];
+  tex: Phaser.Textures.CanvasTexture | null;
+  done: boolean;
+}
+
 interface BakeJob {
   key: string;
   mod: FxModule;
@@ -433,8 +444,9 @@ interface BakeJob {
   ox: number;
   oy: number;
   n: number;
+  /** Seconds of effect time per frame, and the simulation steps in one. */
   step: number;
-  cols: number;
+  every: number;
   i: number;
   frameB: ReturnType<typeof createFrame>;
   frameF: ReturnType<typeof createFrame>;
@@ -442,15 +454,9 @@ interface BakeJob {
   imgF: ImageData;
   s32B: Uint32Array;
   s32F: Uint32Array;
-  texB: Phaser.Textures.CanvasTexture;
-  texF: Phaser.Textures.CanvasTexture;
-  ctxB: CanvasRenderingContext2D;
-  ctxF: CanvasRenderingContext2D;
-  hasB: boolean;
-  hasF: boolean;
-  /** Layers uploaded to the GPU once the last frame is in (one step each). */
-  finishing: boolean;
-  pendingUpload: ('B' | 'F')[];
+  scene: Phaser.Scene;
+  back: BakeLayer;
+  front: BakeLayer;
 }
 
 const bakeQueue: BakeJob[] = [];
@@ -459,22 +465,22 @@ const bakeKey = (opts: Record<string, unknown>) => JSON.stringify(opts);
 
 /** The baked variant of an effect with these options, if it is ready. */
 function bakedFor(mod: FxModule, opts: Record<string, unknown>): Baked | null {
-  if (mod.meta.loop || 'text' in opts) return null;
+  if (mod.meta.loop) return null;
   const v = bakes.get(mod)?.get(bakeKey(opts));
   return v && typeof v === 'object' ? v : null;
 }
 
-/** Variants asked for, whose sheets are made within the bake budget (see bakeFrames). */
+/** Variants asked for, set up within the bake budget (see bakeFrames). */
 const bakeRequests: [Phaser.Scene, FxModule, Record<string, unknown>][] = [];
 
 /** Ask for a variant to be baked (once). */
 function queueBake(scene: Phaser.Scene, mod: FxModule, opts: Record<string, unknown>) {
-  if (mod.meta.loop || 'text' in opts) return;
+  if (mod.meta.loop) return;
   if (bakes.get(mod)?.has(bakeKey(opts))) return;
   bakeRequests.push([scene, mod, opts]);
 }
 
-/** Makes a requested variant's sheets and queues its frames. */
+/** Queues the frames of a requested variant. */
 function startBake(scene: Phaser.Scene, mod: FxModule, opts: Record<string, unknown>) {
   const key = bakeKey(opts);
   let m = bakes.get(mod);
@@ -482,28 +488,19 @@ function startBake(scene: Phaser.Scene, mod: FxModule, opts: Record<string, unkn
   if (m.has(key)) return;
   const [w, h] = mod.meta.size;
   const [ox, oy] = mod.meta.origin;
-  const step = 1 / (mod.meta.fps ?? 30);
-  const n = Math.max(1, Math.ceil((mod.meta.duration ?? 1) / step - 1e-9));
-  const cols = Math.min(n, Math.floor(SHEET_MAX / w));
-  const rows = Math.ceil(n / Math.max(1, cols));
-  const need = 2 * n * w * h;
-  if (w * h > BAKE_MAX_FRAME || n * w * h > BAKE_MAX_PIXELS || cols < 1 || rows * h > SHEET_MAX || bakedPixels + need > BAKE_MAX_TOTAL) {
+  const frames = (step: number) => Math.max(1, Math.ceil((mod.meta.duration ?? 1) / step - 1e-9));
+  let step = 1 / (mod.meta.fps ?? 30);
+  // half the frames, simulated in the same steps
+  const every = frames(step) * w * h > BAKE_HALF_PIXELS ? 2 : 1;
+  step *= every;
+  const n = frames(step);
+  if (w * h > BAKE_MAX_FRAME || n * w * h > BAKE_MAX_PIXELS || bakedPixels > BAKE_MAX_TOTAL) {
     m.set(key, 'none');
     return;
   }
-  bakedPixels += need;
   m.set(key, 'pending');
-  const sheet = (tag: string) => {
-    const tk = `fxsheet${++sheetSerial}${tag}`;
-    const tex = scene.textures.createCanvas(tk, cols * w, rows * h)!;
-    tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
-    for (let i = 0; i < n; i++) tex.add(String(i), 0, (i % cols) * w, Math.floor(i / cols) * h, w, h);
-    return tex;
-  };
-  const texB = sheet('b');
-  const texF = sheet('f');
-  const imgB = texB.context.createImageData(w, h);
-  const imgF = texF.context.createImageData(w, h);
+  const imgB = new ImageData(w, h);
+  const imgF = new ImageData(w, h);
   bakeQueue.push({
     key,
     mod,
@@ -514,7 +511,7 @@ function startBake(scene: Phaser.Scene, mod: FxModule, opts: Record<string, unkn
     oy,
     n,
     step,
-    cols,
+    every,
     i: 0,
     frameB: createFrame(w, h),
     frameF: createFrame(w, h),
@@ -522,26 +519,67 @@ function startBake(scene: Phaser.Scene, mod: FxModule, opts: Record<string, unkn
     imgF,
     s32B: new Uint32Array(imgB.data.buffer),
     s32F: new Uint32Array(imgF.data.buffer),
-    texB,
-    texF,
-    ctxB: texB.context,
-    ctxF: texF.context,
-    hasB: false,
-    hasF: false,
-    finishing: false,
-    pendingUpload: [],
+    scene,
+    back: { cuts: [], tex: null, done: false },
+    front: { cuts: [], tex: null, done: false },
   });
 }
 
-/** Bakes queued variants for up to `budgetMs` (at least one step), so the frames keep their pace. */
-export function bakeFrames(budgetMs: number) {
+/** Bakes queued variants between matches, for up to `budgetMs` (at least one step) at a time; false: all are done. */
+export function bakeFrames(budgetMs: number): boolean {
   const t0 = performance.now();
   while (bakeRequests.length && performance.now() - t0 < budgetMs) {
     const [scene, mod, opts] = bakeRequests.shift()!;
     startBake(scene, mod, opts);
   }
-  while (bakeStep() && performance.now() - t0 < budgetMs) {
+  while (bakeStep(bakeQueue[0]) && performance.now() - t0 < budgetMs) {
     // keep going while the budget lasts
+  }
+  return bakeRequests.length + bakeQueue.length > 0;
+}
+
+/** Time spent beyond the budgets of the frames so far (ms); below zero while a frame has some left. */
+let owed = 0;
+
+/**
+ * Bakes a little in a frame of a running match, but not of the big effects. A step cannot be cut short, so one that runs
+ * over is paid back by the frames after it, which bake nothing.
+ */
+export function bakeInMatch(budgetMs: number) {
+  owed -= budgetMs;
+  while (owed < 0) {
+    const t0 = performance.now();
+    const job = bakeQueue.find((j) => j.w * j.h <= BAKE_BIG_FRAME);
+    if (job) bakeStep(job);
+    else if (bakeRequests.length) {
+      const [scene, mod, opts] = bakeRequests.shift()!;
+      startBake(scene, mod, opts);
+    } else {
+      owed = 0;
+      return;
+    }
+    owed += performance.now() - t0;
+  }
+}
+
+/**
+ * Makes room between matches (nothing is playing): when the sheets are past half their limit, every variant but the ones in
+ * `keep` goes, so the next pair of heroes gets its effects baked too.
+ */
+export function trimBakes(textures: Phaser.Textures.TextureManager, keep: [FxModule, Record<string, unknown>][]) {
+  if (bakedPixels < BAKE_MAX_TOTAL / 2) return;
+  for (const [mod, variants] of bakes) {
+    for (const [key, v] of variants) {
+      if (v === 'pending' || keep.some(([m, opts]) => m === mod && bakeKey(opts) === key)) continue;
+      variants.delete(key);
+      if (v === 'none') continue;
+      for (const sheet of [v.sheetB, v.sheetF]) {
+        if (!sheet) continue;
+        const img = textures.get(sheet).getSourceImage();
+        bakedPixels -= img.width * img.height;
+        textures.remove(sheet);
+      }
+    }
   }
 }
 
@@ -550,42 +588,57 @@ export function prewarmEffects(scene: Phaser.Scene, list: [FxModule, Record<stri
   for (const [mod, opts] of list) queueBake(scene, mod, opts);
 }
 
-/** Renders the next frame of the first queued variant; false when nothing is queued. */
-function bakeStep(): boolean {
-  const job = bakeQueue[0];
+/** A copy of the drawn part of a rendered frame. */
+function cutDrawn(img: ImageData, px: Uint32Array): BakeLayer['cuts'][number] {
+  const box = drawnBox(px, img.width, img.height);
+  if (!box) return null;
+  const cut = new ImageData(box.w, box.h);
+  const out = new Uint32Array(cut.data.buffer);
+  for (let y = 0; y < box.h; y++) {
+    const from = (box.y + y) * img.width + box.x;
+    out.set(px.subarray(from, from + box.w), y * box.w);
+  }
+  return { box, img: cut };
+}
+
+/** Packs a layer into its sheet (none for a layer with nothing in it). The frames keep the size and origin of the effect. */
+function packLayer(job: BakeJob, layer: BakeLayer) {
+  layer.done = true;
+  const drawn = layer.cuts.filter((c) => c !== null);
+  if (!drawn.length) return;
+  const { w, h, at } = packShelves(drawn.map((c) => c.box));
+  const tex = (layer.tex = job.scene.textures.createCanvas(`fxsheet${++sheetSerial}`, w, h)!);
+  tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  bakedPixels += w * h;
+  layer.cuts.forEach((c, i) => {
+    const p = c ? at[drawn.indexOf(c)] : { x: 0, y: 0 };
+    const b = c?.box ?? { x: 0, y: 0, w: 1, h: 1 };
+    if (c) tex.context.putImageData(c.img, p.x, p.y);
+    tex.add(String(i), 0, p.x, p.y, b.w, b.h)!.setTrim(job.w, job.h, b.x, b.y, b.w, b.h);
+  });
+  tex.refresh();
+  layer.cuts.length = 0;
+}
+
+/** Renders the next frame of a queued variant, or packs it up; false when there is none. */
+function bakeStep(job: BakeJob | undefined): boolean {
   if (!job) return false;
   if (job.i < job.n) {
-    if (job.i > 0) job.fx.update(job.step);
+    if (job.i > 0) for (let k = 0; k < job.every; k++) job.fx.update(job.step / job.every);
     clearFrame(job.frameB);
     clearFrame(job.frameF);
     job.fx.draw(job.frameB, 'back');
     job.fx.draw(job.frameF, 'front');
-    const col = job.i % job.cols;
-    const row = (job.i - col) / job.cols;
-    if (compositeInto(job.frameB, job.imgB.data, job.s32B)) {
-      job.hasB = true;
-      job.ctxB.putImageData(job.imgB, col * job.w, row * job.h);
-    }
-    if (compositeInto(job.frameF, job.imgF.data, job.s32F)) {
-      job.hasF = true;
-      job.ctxF.putImageData(job.imgF, col * job.w, row * job.h);
-    }
+    job.back.cuts.push(compositeInto(job.frameB, job.imgB.data, job.s32B) ? cutDrawn(job.imgB, job.s32B) : null);
+    job.front.cuts.push(compositeInto(job.frameF, job.imgF.data, job.s32F) ? cutDrawn(job.imgF, job.s32F) : null);
     job.i++;
     return true;
   }
-  // every frame is in: upload each layer once (a step apiece), then the variant is ready
-  if (!job.finishing) {
-    job.finishing = true;
-    job.pendingUpload = ['B', 'F'];
-  }
-  const layer = job.pendingUpload.shift();
-  if (layer === 'B') {
-    if (job.hasB) job.texB.refresh();
-    return true;
-  }
-  if (layer === 'F') {
-    if (job.hasF) job.texF.refresh();
-    bakeQueue.shift();
+  // every frame is in: pack each layer and upload it once (a step apiece), then the variant is ready
+  const layer = !job.back.done ? job.back : job.front;
+  packLayer(job, layer);
+  if (layer === job.front) {
+    bakeQueue.splice(bakeQueue.indexOf(job), 1);
     bakes.get(job.mod)!.set(job.key, {
       n: job.n,
       step: job.step,
@@ -594,8 +647,8 @@ function bakeStep(): boolean {
       oy: job.oy,
       cw: job.w,
       ch: job.h,
-      sheetB: job.hasB ? job.texB.key : null,
-      sheetF: job.hasF ? job.texF.key : null,
+      sheetB: job.back.tex?.key ?? null,
+      sheetF: job.front.tex?.key ?? null,
     });
   }
   return true;
@@ -710,7 +763,8 @@ export class FxSprite {
     }
     if (this.baked) return this.playBaked(dt);
     this.acc += dt * this.rate;
-    if (this.acc >= this.step) {
+    // (an effect sped up still paints at its own pace: 48 paints a second of a large one is what stalls a phone)
+    if (this.acc >= this.step * Math.max(1, this.rate)) {
       // the simulation always advances on its own steps; only the paint can wait (see paintLive)
       const adv = Math.min(this.acc, 0.2);
       this.acc = 0;

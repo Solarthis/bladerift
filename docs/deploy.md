@@ -1,8 +1,8 @@
 # Deploying Bladerift
 
 Bladerift is the static client (`packages/client`) served at **https://games.matsolutions.gy/bladerift/** on the same
-Hostinger account as Skyfire Squad (SSH alias `hostinger-mat`). Skyfire Squad owns the site root and must keep working;
-Bladerift only ever writes inside its own folder.
+Hostinger account as Skyfire Squad. Skyfire Squad owns the site root and must keep working; Bladerift only ever writes
+inside its own folder. `<host>` in the commands below stands for the maintainer's SSH alias.
 
 Run everything from the repository root.
 
@@ -26,7 +26,7 @@ Files in this repo:
 
 ## Prerequisites
 
-- `ssh hostinger-mat` works without a password prompt (the script uses `BatchMode`).
+- `ssh <host>` works without a password prompt (the script uses `BatchMode`).
 - Git Bash with `tar`, `curl`, `ssh`; Node and npm; `npm install` has been run.
 - The layout gate (`tools/viewportcheck.mjs`) needs Playwright's Chromium. If it is missing: `npx playwright install chromium`.
 - Commit before deploying. The script deploys the working tree as it is. An uncommitted tree still deploys, but the
@@ -48,24 +48,24 @@ affect Skyfire's files. Until a Bladerift release exists, `/bladerift/` answers 
 1. Check the live file. It must contain the `^r/` rule once and no bladerift line yet.
 
    ```bash
-   ssh hostinger-mat 'cat domains/games.matsolutions.gy/public_html/.htaccess' > /c/Users/vascu/AppData/Local/Temp/root-live.htaccess
-   grep -c 'RewriteRule ^r/ - \[L\]' /c/Users/vascu/AppData/Local/Temp/root-live.htaccess   # expect 1
-   grep -c 'bladerift' /c/Users/vascu/AppData/Local/Temp/root-live.htaccess                 # expect 0
+   ssh <host> 'cat domains/games.matsolutions.gy/public_html/.htaccess' > /tmp/root-live.htaccess
+   grep -c 'RewriteRule ^r/ - \[L\]' /tmp/root-live.htaccess   # expect 1
+   grep -c 'bladerift' /tmp/root-live.htaccess                 # expect 0
    ```
 
 2. Back up the live file on the host (in the backups folder, never in place).
 
    ```bash
-   ssh hostinger-mat 'cd domains/games.matsolutions.gy && cp -p public_html/.htaccess deploy-backups/root-htaccess-'"$(date +%Y%m%d-%H%M%S)"'.bak && ls -l deploy-backups/root-htaccess-*.bak'
+   ssh <host> 'cd domains/games.matsolutions.gy && cp -p public_html/.htaccess deploy-backups/root-htaccess-'"$(date +%Y%m%d-%H%M%S)"'.bak && ls -l deploy-backups/root-htaccess-*.bak'
    ```
 
 3. Make the change on a local temp copy and check it. Only the two new lines should differ.
 
    ```bash
    awk '{ print } /RewriteRule \^r\/ - \[L\]/ { print "  # Bladerift has its own router under /bladerift/: never route its requests into Skyfire."; print "  RewriteRule ^bladerift(/|$) - [L]" }' \
-     /c/Users/vascu/AppData/Local/Temp/root-live.htaccess > /c/Users/vascu/AppData/Local/Temp/root-new.htaccess
-   diff /c/Users/vascu/AppData/Local/Temp/root-live.htaccess /c/Users/vascu/AppData/Local/Temp/root-new.htaccess   # only "> " lines
-   grep -c 'RewriteRule ^bladerift' /c/Users/vascu/AppData/Local/Temp/root-new.htaccess   # expect 1
+     /tmp/root-live.htaccess > /tmp/root-new.htaccess
+   diff /tmp/root-live.htaccess /tmp/root-new.htaccess   # only "> " lines
+   grep -c 'RewriteRule ^bladerift' /tmp/root-new.htaccess   # expect 1
    ```
 
    The result should match `deploy/skyfire-router.patch` apart from the line endings. Check by hand if in doubt.
@@ -73,7 +73,7 @@ affect Skyfire's files. Until a Bladerift release exists, `/bladerift/` answers 
 4. Upload it next to the live file, then rename it into place. The rename is atomic.
 
    ```bash
-   cat /c/Users/vascu/AppData/Local/Temp/root-new.htaccess | ssh hostinger-mat 'cd domains/games.matsolutions.gy/public_html && cat > .htaccess.next && test -s .htaccess.next && mv -f .htaccess.next .htaccess'
+   cat /tmp/root-new.htaccess | ssh <host> 'cd domains/games.matsolutions.gy/public_html && cat > .htaccess.next && test -s .htaccess.next && mv -f .htaccess.next .htaccess'
    ```
 
 5. Check that Skyfire still answers as before.
@@ -86,7 +86,7 @@ affect Skyfire's files. Until a Bladerift release exists, `/bladerift/` answers 
 To undo the root change, put the backup from step 2 back the same way:
 
 ```bash
-ssh hostinger-mat 'cd domains/games.matsolutions.gy && cp -p deploy-backups/root-htaccess-<time>.bak public_html/.htaccess.next && mv -f public_html/.htaccess.next public_html/.htaccess'
+ssh <host> 'cd domains/games.matsolutions.gy && cp -p deploy-backups/root-htaccess-<time>.bak public_html/.htaccess.next && mv -f public_html/.htaccess.next public_html/.htaccess'
 ```
 
 The patch must also go into Skyfire's own source, `skyfire-squad/deploy/htaccess`. Otherwise the next Skyfire deploy
@@ -151,6 +151,24 @@ curl -sI http://games.matsolutions.gy/bladerift/                  # 301 to https
 The layout gate is an automated desktop check. Before calling a release done, also look at the game on a phone,
 including the home-screen app and a silent viewport change.
 
+## What players' browsers keep
+
+The service worker is built with the client (`packages/client/vite.config.ts`). It keeps:
+
+| Cache | What | Until |
+|---|---|---|
+| Precache | the app, fonts, icons, small pictures and the hall | the next release, which downloads only the files that changed |
+| `bladerift-fighters`, `bladerift-art` | hero atlases; arenas and cut-ins, from their first match on | the picture changes: its address carries a hash of its content |
+| `bladerift-audio`, `bladerift-audio-manifest` | music and sounds, once played | 60 days (sounds); the manifest is asked for fresh each time |
+| `bladerift-season` | the Christmas theme's code | the code changes |
+
+So a release needs no cache clearing. An open game finds it when it comes back to the front, or within five minutes, and
+reloads only on a quiet screen (title, settings, how to play, records), never over a match, a lobby or a run.
+
+**The Christmas theme needs no deploy to begin or to end.** The client reads the device's date: on from 1 December through
+5 January, off from 6 January, also on a page left open. To look at it at another time, add `?xmas=1` to the address; `?xmas=0`
+shows the plain game in December. To change the dates, edit `SEASON` in `packages/client/src/season/season.ts` and deploy.
+
 ## Rollback
 
 Switch the router back to the previous release (the newest release older than the active one):
@@ -163,16 +181,16 @@ To roll back to a specific release, switch the router by hand with the same atom
 only after checking the release name exists under `public_html/bladerift/r/`:
 
 ```bash
-ssh hostinger-mat 'cd domains/games.matsolutions.gy/public_html/bladerift && ls -1 r'
+ssh <host> 'cd domains/games.matsolutions.gy/public_html/bladerift && ls -1 r'
 # then, with <REL> set to the chosen release:
-sed "s/__RELEASE__/<REL>/g" deploy/htaccess | ssh hostinger-mat 'cd domains/games.matsolutions.gy/public_html/bladerift && cat > .htaccess.next && test -s .htaccess.next && echo <REL> > ACTIVE_RELEASE && mv -f .htaccess.next .htaccess'
+sed "s/__RELEASE__/<REL>/g" deploy/htaccess | ssh <host> 'cd domains/games.matsolutions.gy/public_html/bladerift && cat > .htaccess.next && test -s .htaccess.next && echo <REL> > ACTIVE_RELEASE && mv -f .htaccess.next .htaccess'
 ```
 
 To recover from a damaged tree, unpack the backup into a new empty folder, check it, and only then swap it in. Do not
 extract over the live folder:
 
 ```bash
-ssh hostinger-mat 'cd domains/games.matsolutions.gy && mkdir restore-check && tar xzf deploy-backups/bladerift-<time>.tgz -C restore-check && ls restore-check/bladerift/r'
+ssh <host> 'cd domains/games.matsolutions.gy && mkdir restore-check && tar xzf deploy-backups/bladerift-<time>.tgz -C restore-check && ls restore-check/bladerift/r'
 ```
 
 ## Stale lock
@@ -181,7 +199,7 @@ The lock is a directory and is removed by an exit trap. A deploy killed hard (fo
 middle of a Ctrl-C) can leave it behind. The script then says so and stops. If you are sure no deploy is running:
 
 ```bash
-ssh hostinger-mat 'rmdir domains/games.matsolutions.gy/bladerift-deploy.lock'
+ssh <host> 'rmdir domains/games.matsolutions.gy/bladerift-deploy.lock'
 ```
 
 ## Known risks and open items

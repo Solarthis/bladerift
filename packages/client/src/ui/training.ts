@@ -40,7 +40,7 @@ const GLYPHS: { bit: number; ch: string; cls: string; name: string }[] = [
   { bit: Btn.A, ch: 'A', cls: 'a', name: 'Light' },
   { bit: Btn.B, ch: 'B', cls: 'b', name: 'Heavy' },
   { bit: Btn.Skill, ch: 'S', cls: 'skill', name: 'Skill' },
-  { bit: Btn.Roll, ch: 'R', cls: 'roll', name: 'Roll' },
+  { bit: Btn.Roll, ch: 'R', cls: 'roll', name: 'Dodge' },
   { bit: Btn.Block, ch: 'G', cls: 'block', name: 'Block' },
   { bit: Btn.Stance, ch: 'W', cls: 'stance', name: 'Stance' },
   { bit: Btn.Heal, ch: 'H', cls: 'heal', name: 'Heal' },
