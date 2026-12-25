@@ -159,7 +159,9 @@ export function buildArena(scene: Phaser.Scene, a: ArenaDef): ArenaView {
     const yb = horizon + D * pb;
     const h = yb - ya;
     const pm = (pa + pb) / 2;
-    const s = scene.add.tileSprite(W / 2, ya, 400, Math.max(1, h + 0.6), fKey).setOrigin(0.5, 0).setDepth(-19);
+    const s = scene.add.tileSprite(W / 2, ya, 400, 1, fKey).setOrigin(0.5, 0).setDepth(-19);
+    // (its height through setSize: the constructor rounds it down, which left dark lines between the strips)
+    s.setSize(400, h + 0.6);
     // the texture's rows between this strip's two depths (texels), squeezed into its height
     const v0 = C - Kv / pa;
     const v1 = C - Kv / pb;
