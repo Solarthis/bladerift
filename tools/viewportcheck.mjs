@@ -1,7 +1,8 @@
 // Viewport regression check for Bladerift. The visible app area must follow the window both ways (shrink AND grow
 // back), on the title screen, in a match, and in the iPhone home-screen app, even when iOS sends no event. In a match
 // the HUD and the thumb cluster fill the same area, never overlap each other, stay inside the safe area (notch, home
-// indicator) and the Art tile shows the hero's own Art icon. The title's build line never sits on the menu.
+// indicator) and the Art tile shows the hero's own Art icon. The title's build line never sits on the menu, and on small and
+// upright phones every control of every menu can be tapped on its whole face and runs off no edge.
 // Runs before every deploy (deploy/deploy-hostinger.sh) against the built preview.
 // The full-screen layers are sized from --app-h (src/ui/viewport.ts); a measurement that read a box it also sizes
 // could only ever shrink - a keyboard, rotation or app-resume transient then cropped the bottom permanently.
@@ -230,6 +231,44 @@ await block('title', async () => {
   }
   await ctx.close();
 });
+
+// ---- menus on small and upright phones: every control can be brought clear of everything else and off no edge
+/** What is wrong with the controls of the screen shown: covered by something else, or past the sides of the window. */
+const tangled = (p) =>
+  p.evaluate(() => {
+    const bad = [];
+    const name = (e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 24) || e.className;
+    for (const el of document.querySelectorAll('#ui button, #ui a, #ui input')) {
+      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      const r = el.getBoundingClientRect();
+      if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5) bad.push(`"${name(el)}" runs off the screen`);
+      for (const [fx, fy] of [[0.5, 0.5], [0.15, 0.2], [0.85, 0.2], [0.15, 0.8], [0.85, 0.8]]) {
+        const hit = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy);
+        if (hit && (el.contains(hit) || hit.closest('label')?.contains(el))) continue;
+        bad.push(`"${name(el)}" is under ${hit ? `"${name(hit)}"` : 'nothing it can be tapped through'}`);
+        break;
+      }
+    }
+    if (document.documentElement.scrollWidth > innerWidth + 1) bad.push('the page scrolls sideways');
+    return bad;
+  });
+const MENUS = ['fighter', 'practice', 'arcade', 'survival', 'howto', 'records', 'settings'];
+for (const [w, h] of [[667, 375], [390, 844], [360, 640]]) {
+  await block(`menus ${w}x${h}`, async () => {
+    const ctx = await phone(browser, w, h);
+    const t = await ctx.newPage();
+    for (const act of ['', ...MENUS]) {
+      await t.goto(url);
+      await t.waitForSelector('.screen-title');
+      if (act) await t.click(`[data-act="${act}"]`);
+      await t.waitForTimeout(700);
+      const bad = await tangled(t);
+      check(!bad.length, `${act || 'title'} ${w}x${h}: every control is clear and on the screen${bad.length ? ` (${bad.join('; ')})` : ''}`);
+    }
+    await ctx.close();
+  });
+}
 
 // ---- iPhone in Safari (iOS 26): the visual viewport can get stuck SHORTER than the window with no event; no dark band
 await block('iPhone Safari, stuck short viewport', async () => {

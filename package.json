@@ -15,7 +15,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p packages/shared && tsc -p packages/server && tsc -p packages/client",
     "art": "node tools/build-art.mjs",
-    "check": "node tools/check-rules.mjs && tsc -p packages/shared --noEmit && tsc -p packages/client --noEmit && tsc -p packages/server --noEmit && vitest run && tsx tools/parrysim.ts && tsx tools/presssim.ts && tsx tools/fuzzsim.ts && tsx tools/duelsim.ts --quiet"
+    "check": "node tools/check-rules.mjs && tsc -p packages/shared --noEmit && tsc -p packages/client --noEmit && tsc -p packages/client/tsconfig.test.json --noEmit && tsc -p packages/server --noEmit && vitest run && tsx tools/parrysim.ts && tsx tools/presssim.ts && tsx tools/fuzzsim.ts && tsx tools/duelsim.ts --quiet && npm run build -w @bladerift/client -- --outDir ../../.cache/check-build --emptyOutDir --logLevel warn",
+    "check:ui": "node tools/uicheck.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
