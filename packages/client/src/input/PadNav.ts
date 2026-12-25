@@ -88,7 +88,7 @@ function focus(el: HTMLElement) {
 /** The control the cursor lands on first: the screen's primary action, else the first control. */
 function initial(root: HTMLElement): HTMLElement | null {
   const all = focusables(root);
-  return all.find((e) => e.matches('.primary, [autofocus]')) ?? all.find((e) => !e.matches('.back')) ?? all[0] ?? null;
+  return all.find((e) => e.matches('.primary, [autofocus]')) ?? all.find((e) => !e.matches('.back, .md-back, .md-end')) ?? all[0] ?? null;
 }
 
 /** The focused control inside the panel, if any. */

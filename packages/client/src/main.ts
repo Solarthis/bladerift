@@ -23,7 +23,7 @@ const app = LAB ? null : new App();
 app?.start();
 (window as unknown as { bladerift: App | null }).bladerift = app;
 
-// Service worker updates: apply a waiting update when not in a duel, never mid-fight.
+// Service worker updates: a waiting update is applied on the title or a quiet screen, never over a match, a lobby or a run.
 let pendingUpdate: ((reload?: boolean) => Promise<void>) | null = null;
 function register() {
   const updateSW = registerSW({
@@ -55,7 +55,7 @@ else {
 }
 function applyWhenIdle() {
   if (!pendingUpdate) return;
-  if (document.body.dataset.screen === 'game') {
+  if (app && !app.canReload) {
     setTimeout(applyWhenIdle, 2000);
     return;
   }
@@ -68,11 +68,11 @@ let lastCheck = 0;
 async function checkWhenIdle() {
   if (document.visibilityState !== 'visible' || Date.now() - lastCheck < 60_000) return;
   lastCheck = Date.now();
-  if (document.body.dataset.screen === 'game') return;
+  if (app && !app.canReload) return;
   try {
     const r = await fetch(`${import.meta.env.BASE_URL}RELEASE.txt?v=${Date.now()}`, { cache: 'no-store' });
     const live = r.ok ? (await r.text()).trim() : '';
-    if (live && CURRENT_RELEASE !== 'dev' && live !== CURRENT_RELEASE && document.body.dataset.screen !== 'game') await checkForUpdate();
+    if (live && CURRENT_RELEASE !== 'dev' && live !== CURRENT_RELEASE && (!app || app.canReload)) await checkForUpdate();
   } catch {
     /* offline: try again next time */
   }

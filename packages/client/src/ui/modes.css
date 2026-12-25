@@ -71,6 +71,19 @@
   font-size: 18px;
 }
 
+.md-end {
+  flex: none;
+  min-height: var(--tap);
+  margin-left: auto;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--dim);
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+.md-peek:not([hidden]) + .md-end { margin-left: 0; }
+
 /* ladder tower. The rung height follows the screen height, so the whole tower fits a laptop, a tablet and a phone in
    landscape; only a screen shorter than the tower scrolls (ui/modes.ts brings the stage to fight into view). */
 .md-ladder {

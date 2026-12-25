@@ -34,6 +34,7 @@ import { mountHeroSelect } from './heroSelect';
 import { mountSettings } from './settingsScreen';
 import { showVsSplash } from './vsSplash';
 import { ArcadeRun, arcadeSummary, ArcadeStage, renderLadder, renderRunOver, renderSurvival, RunDifficulty, SurvivalFight, SurvivalRun, survivalSummary } from './modes';
+import { keepLobbyChoice, keepRun, lobbyChoices, savedRuns } from './runStore';
 import { hasPlayed, recordMatch, renderStats } from './stats';
 import { DummyMode, mountTraining, Training } from './training';
 import { showMoveList } from './moveList';
@@ -150,6 +151,10 @@ export class App {
   private listener: HostListener | null = null;
   private lastEnd: MatchEndMsg | null = null;
   private onlineMsg = '';
+  /** The code last tried, kept in the field when it did not work. */
+  private typed = '';
+  /** A key of a real keyboard has been pressed on this page. */
+  private keys = false;
   private toastTimer = 0;
   /** The hero select (the fighter screen) and the settings screen, while they are shown. */
   private heroSel: { destroy(): void } | null = null;
@@ -163,6 +168,8 @@ export class App {
   /** The arcade or survival run in progress (its screens go between the fights), and which kind it is. */
   private run: ArcadeRun | SurvivalRun | null = null;
   private runKind: 'arcade' | 'survival' | null = null;
+  /** A run's fight is on and undecided: leaving it now counts as a loss. */
+  private runFight = false;
   /** The match in progress: its label on the VS card, and its counters. */
   private label = 'Practice';
   private stat: MatchStat = { startedAt: 0, bestCombo: 0, perfects: 0, tookDamage: false };
@@ -186,6 +193,11 @@ export class App {
   private ownPop = false;
   /** Takes the Christmas theme off the screen shown (season/season.ts). */
   private undress = () => {};
+
+  /** An update may reload the page now: nothing is being set up, played or read that a reload would lose. */
+  get canReload() {
+    return ['title', 'settings', 'howto', 'records'].includes(this.screen) && !document.querySelector('.modal, .ml-overlay');
+  }
 
   /** Nothing the player waits for is downloading. */
   get settled() {
@@ -221,7 +233,11 @@ export class App {
       this.askFull = false;
       enterFullscreen();
     }, { capture: true });
-    document.addEventListener('keydown', unlock, { capture: true });
+    document.addEventListener('keydown', (e) => {
+      unlock();
+      // (a phone's on-screen keyboard names no key code)
+      if (e.isTrusted && e.code) this.keys = true;
+    }, { capture: true });
     // controllers: menus, pause, and a toast when one is plugged in or out (see PadNav)
     onPadPress(unlock);
     setPause(() => {
@@ -436,6 +452,7 @@ export class App {
     switch (s) {
       case 'title': {
         const hero = heroOf(this.profiles[0].load.hero);
+        const { arcade, survival } = savedRuns();
         return `<div class="title-bg" aria-hidden="true"><div class="title-art"></div><div class="title-rift"></div>${'<i class="ember"></i>'.repeat(14)}</div>
         <canvas class="title-hero left" aria-hidden="true"></canvas><canvas class="title-hero right" aria-hidden="true"></canvas>
         <div class="title-wrap">
@@ -445,13 +462,13 @@ export class App {
           <div class="tag">One rift. Two fighters. Pick your blades.</div>
           <div class="menu">
             <button class="menu-hero" data-act="fighter"><img src="${heroPortrait(hero)}" alt=""><span><b>${esc(hero.name)}</b><small>${esc(classOf(hero.cls).name)}</small></span><em>Change hero</em></button>
-            <button class="primary" data-act="arcade">Arcade</button>
+            <button class="primary" data-act="arcade">${arcade ? `Continue arcade<small>Stage ${arcade.stage} of 7</small>` : 'Arcade'}</button>
             <div class="menu-row">
               ${this.lan ? '<button data-act="lan">Wi&#8209;Fi duel</button>' : ''}
               ${onlineAvailable() ? '<button data-act="online">Play online</button>' : ''}
               <button data-act="practice">Practice</button>
             </div>
-            <div class="menu-row"><button data-act="survival">Survival</button><button data-act="training">Training</button><button data-act="local">2 players</button></div>
+            <div class="menu-row"><button data-act="survival">Survival${survival ? `<small>Fight ${survival.wins + 1}</small>` : ''}</button><button data-act="training">Training</button><button data-act="local">2 players</button></div>
             <div class="menu-row quiet"><button data-act="howto">How to play</button><button data-act="records">Records</button><button data-act="settings">Settings</button></div>
           </div>
           <div class="credit">Effects &amp; animation: PixelFX (MIT) · build ${esc(String(import.meta.env.VITE_RELEASE ?? 'dev'))}</div>
@@ -464,7 +481,7 @@ export class App {
           <div class="card online-card">
             <button class="big primary" data-act="create">Create a match</button>
             <div class="or">or join a friend</div>
-            <div class="join-row"><input id="code" maxlength="12" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false"><button data-act="join">Join</button></div>
+            <div class="join-row"><input id="code" maxlength="12" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(this.typed)}"><button data-act="join">Join</button></div>
             <div class="msg">${esc(this.onlineMsg)}</div>
           </div>`;
       case 'connecting':
@@ -540,7 +557,7 @@ export class App {
           <b class="seat-name">${esc(r.name)}${r.host ? ' <i class="crown" title="Host">★</i>' : ''}</b>
           <div class="seat-hero"><span class="seat-hname">${esc(hero.name)}</span><small>${esc(hero.epithet)}</small></div>
           <div class="seat-meta"><div class="seat-class"><img src="${crestIcon(classOf(r.load.cls).id)}" alt="">${esc(classOf(r.load.cls).name)}</div><div class="gear">${gear}</div></div>
-          ${isMe ? `<button class="small" data-act="gear" data-who="${which}">Change gear</button>` : r.ping ? `<span class="ping">${r.ping} ms</span>` : ''}
+          ${isMe ? `<button class="small" data-act="gear" data-who="${which}">Change hero</button>` : r.ping ? `<span class="ping">${r.ping} ms</span>` : ''}
         </div></div>`;
     };
     const watchers = [...s.roster.values()].filter((r) => r.seat < 0);
@@ -583,7 +600,13 @@ export class App {
         <div class="big-num">${m.wins[seat]}</div><small>rounds</small><div>${r?.dealt ?? 0} damage · ${r?.hits ?? 0} hits</div></div></div>`;
     };
     const winner = s.roster.get(m.winnerId)?.name ?? 'Winner';
-    return `<div class="results"><div class="res-kicker">Match over</div><h1>${esc(winner)} wins!</h1><div class="res-row">${row(0)}<div class="vs"><span>VS</span></div>${row(1)}</div>
+    // one player on this device who fought: the result is theirs (spectators and two players read a name)
+    const mine = this.sessions.length === 1 && m.rows.some((r) => r.id === s.selfId);
+    const won = m.winnerId === s.selfId;
+    const { bestCombo, perfects } = this.stat;
+    const best = [bestCombo > 2 ? `Best combo: ${bestCombo} hits` : '', perfects ? `Perfect round${perfects > 1 ? ` ×${perfects}` : ''}` : ''].filter(Boolean);
+    return `<div class="results"><h1${mine && !won ? ' class="lost"' : ''}>${mine ? (won ? 'Victory' : 'Defeat') : `${esc(winner)} wins!`}</h1>${mine ? `<div class="res-sub">${esc(winner)} wins</div>` : ''}<div class="res-row">${row(0)}<div class="vs"><span>VS</span></div>${row(1)}</div>
+      ${mine && best.length ? `<div class="res-best">${best.map((b) => `<span>${b}</span>`).join('')}</div>` : ''}
       <div class="row res-acts">${this.sessions.some((x) => x.isHost) ? `<button class="big primary" data-act="rematch">Rematch</button>` : ''}<button class="big" data-act="toLobby">Lobby</button><button class="big" data-act="leave">Main menu</button></div></div>`;
   }
 
@@ -641,6 +664,8 @@ export class App {
     if (this.screen === 'online') {
       const inp = root.querySelector<HTMLInputElement>('#code');
       inp?.addEventListener('keydown', (e) => e.key === 'Enter' && this.act('join', inp));
+      // (a code that did not work: typing replaces it)
+      if (this.typed) inp?.select();
     }
   }
 
@@ -703,9 +728,17 @@ export class App {
   private bindLobby(root: HTMLElement) {
     // host settings go through the host session (either local player may hold it on one device)
     const s = this.hostSession();
-    root.querySelectorAll<HTMLElement>('[data-arena]').forEach((el) => el.addEventListener('click', () => s.lobbyCmd({ op: 'settings', settings: { arenaId: el.dataset.arena } })));
-    root.querySelectorAll<HTMLElement>('[data-set]').forEach((el) => el.addEventListener('click', () => s.lobbyCmd({ op: 'settings', settings: { [el.dataset.set!]: Number(el.dataset.v) } })));
-    root.querySelectorAll<HTMLElement>('[data-level]').forEach((el) => el.addEventListener('click', () => s.lobbyCmd({ op: 'botLevel', level: el.dataset.level as 'easy' })));
+    const set = (settings: { arenaId?: string; wins?: number; roundTime?: number }) => {
+      keepLobbyChoice(settings);
+      s.lobbyCmd({ op: 'settings', settings });
+    };
+    root.querySelectorAll<HTMLElement>('[data-arena]').forEach((el) => el.addEventListener('click', () => set({ arenaId: el.dataset.arena })));
+    root.querySelectorAll<HTMLElement>('[data-set]').forEach((el) => el.addEventListener('click', () => set({ [el.dataset.set!]: Number(el.dataset.v) })));
+    root.querySelectorAll<HTMLElement>('[data-level]').forEach((el) => el.addEventListener('click', () => {
+      const level = el.dataset.level as 'easy';
+      keepLobbyChoice({ botLevel: level });
+      s.lobbyCmd({ op: 'botLevel', level });
+    }));
     root.querySelectorAll<HTMLElement>('[data-seat]').forEach((el) => el.addEventListener('click', () => s.lobbyCmd({ op: 'seat', seat: Number(el.dataset.seat) })));
     const qr = root.querySelector<HTMLImageElement>('#qr');
     if (qr && this.code) void QRCode.toDataURL(inviteLink(this.code), { margin: 1, width: 160, color: { dark: '#0d0a14', light: '#f4ead8' } }).then((u) => (qr.src = u));
@@ -751,10 +784,10 @@ export class App {
         showMoveList(this.ui, this.profiles[0].load.hero, () => {});
         break;
       case 'arcade':
-        this.showModes((root) => this.drawDifficulty(root));
+        this.openArcade();
         break;
       case 'survival':
-        this.startSurvival();
+        this.openSurvival();
         break;
       case 'training':
         this.startTraining();
@@ -764,14 +797,15 @@ export class App {
         break;
       case 'online':
         this.mode = 'online';
-        this.onlineMsg = '';
+        this.onlineMsg = this.typed = '';
         this.show('online');
         break;
       case 'create':
         void this.createOnline();
         break;
       case 'join': {
-        const code = normalizeCode((this.ui.querySelector<HTMLInputElement>('#code')?.value ?? '').trim());
+        this.typed = (this.ui.querySelector<HTMLInputElement>('#code')?.value ?? '').trim();
+        const code = normalizeCode(this.typed);
         if (code.length !== 4) {
           this.onlineMsg = 'Codes have 4 letters.';
           this.show('online');
@@ -785,7 +819,9 @@ export class App {
         this.startLocal('practice');
         break;
       case 'local':
-        this.startLocal('local');
+        if (isTouchDevice() && !this.keys && !connectedPads().length)
+          void this.ask('Two players, one device', 'This needs a keyboard or two controllers. Connect them to this device, press any button, and try again.', [['stay', 'OK', 'big primary']]);
+        else this.startLocal('local');
         break;
       case 'bot':
         this.hostSession()?.lobbyCmd({ op: 'bot', on: !this.sessions[0].lobby?.bot });
@@ -821,6 +857,10 @@ export class App {
     this.mode = kind;
     this.room = localRoom(kind === 'practice' ? 'Practice' : 'Same device');
     this.holdLocal(this.room);
+    // the lobby opens on the choices made last time
+    const { botLevel, ...settings } = lobbyChoices();
+    this.room.settings = { ...this.room.settings, ...settings };
+    if (botLevel) this.room.botLevel = botLevel;
     const a = new Session({ kind: 'local', room: this.room, owns: true }, this.profiles[0]);
     this.sessions = [a];
     if (kind === 'practice') this.room.botOn = true;
@@ -855,6 +895,7 @@ export class App {
 
   private async joinOnline(code: string) {
     const n = ++this.attempt;
+    this.typed = code;
     this.onlineMsg = 'Finding the match…';
     this.show('connecting');
     const mine = hostedMatch();
@@ -1230,7 +1271,7 @@ export class App {
   }
 
   private startTraining() {
-    this.endRun();
+    this.dropRun();
     this.train = { level: 'dummy-stand', infinite: false, arena: 'hall' };
     this.startFight({ arenaId: this.train.arena, botLevel: this.train.level, training: true, infiniteRift: false, label: 'Training' });
   }
@@ -1260,7 +1301,7 @@ export class App {
     };
     room.botOn = true;
     room.botLevel = o.botLevel;
-    const a = new Session({ kind: 'local', room, owns: true }, this.profiles[0]);
+    const a = new Session({ kind: 'local', room, owns: true }, { ...this.profiles[0], load: this.runLoad() });
     this.sessions = [a];
     this.wire(a);
     a.connect();
@@ -1295,8 +1336,22 @@ export class App {
     );
   }
 
+  /** The loadout this device fights with: a run keeps the hero it began with. */
+  private runLoad(): Loadout {
+    const { load } = this.profiles[0];
+    return this.run ? sanitizeLoadout({ ...load, hero: this.run.playerHero }) : load;
+  }
+
+  /** Arcade on the title: the ladder put down last time, or the difficulty pick of a new one. */
+  private openArcade() {
+    const saved = savedRuns().arcade;
+    if (!saved) return this.showModes((root) => this.drawDifficulty(root));
+    this.runKind = 'arcade';
+    this.run = ArcadeRun.restore(saved);
+    this.showLadder();
+  }
+
   private startArcade(diff: RunDifficulty) {
-    this.endRun();
     this.runKind = 'arcade';
     this.run = new ArcadeRun(this.profiles[0].load.hero, diff, (Math.random() * 1e9) | 0);
     this.showLadder();
@@ -1306,7 +1361,7 @@ export class App {
     const run = this.run;
     if (!(run instanceof ArcadeRun)) return;
     this.fetchAhead(run.current());
-    this.showModes((root) => renderLadder(root, run, (stage) => this.fightArcade(stage), () => this.quitRun()));
+    this.showModes((root) => renderLadder(root, run, { fight: (stage) => this.fightArcade(stage), back: () => this.leave(), end: () => void this.askEndRun() }));
   }
 
   /**
@@ -1325,11 +1380,13 @@ export class App {
 
   /** The next fight of a run downloads while its screen is up: both fighters and the arena. */
   private fetchAhead(next: { heroId: number; arenaId: string }) {
-    for (const h of [this.profiles[0].load.hero, next.heroId]) prefetchHeroSprites(h, this.game?.textures);
+    for (const h of [this.runLoad().hero, next.heroId]) prefetchHeroSprites(h, this.game?.textures);
     prefetchArena(getArena(next.arenaId).theme);
   }
 
   private fightArcade(stage: ArcadeStage) {
+    this.keepRun();
+    this.runFight = true;
     this.startFight({
       arenaId: stage.arenaId,
       botLevel: stage.botLevel,
@@ -1338,8 +1395,16 @@ export class App {
     });
   }
 
+  /** Survival on the title: the run put down last time, or a new one. */
+  private openSurvival() {
+    const saved = savedRuns().survival;
+    if (!saved) return this.startSurvival();
+    this.runKind = 'survival';
+    this.run = SurvivalRun.restore(saved, (Math.random() * 1e9) | 0);
+    this.showSurvival();
+  }
+
   private startSurvival() {
-    this.endRun();
     this.runKind = 'survival';
     this.run = new SurvivalRun(this.profiles[0].load.hero, (Math.random() * 1e9) | 0);
     this.showSurvival();
@@ -1349,12 +1414,14 @@ export class App {
     const run = this.run;
     if (!(run instanceof SurvivalRun)) return;
     this.fetchAhead(run.current());
-    this.showModes((root) => renderSurvival(root, run, (f) => this.fightSurvival(f), () => this.quitRun()));
+    this.showModes((root) => renderSurvival(root, run, { fight: (f) => this.fightSurvival(f), back: () => this.leave(), end: () => void this.askEndRun() }));
   }
 
   private fightSurvival(f: SurvivalFight) {
     // the run's health is a fraction of full health; the room takes absolute points
-    const hp = Math.round(f.startHp * heroClass(this.profiles[0].load).hp);
+    const hp = Math.round(f.startHp * heroClass(this.runLoad()).hp);
+    this.keepRun();
+    this.runFight = true;
     this.startFight({
       arenaId: f.arenaId,
       botLevel: f.botLevel,
@@ -1382,22 +1449,32 @@ export class App {
   }
 
   private showRunOver(opts: { title: string; stats: string[]; tone: 'win' | 'lose'; retryLabel: string }, retry: () => void) {
-    this.showModes((root) => renderRunOver(root, opts, retry, () => this.quitRun()), 'results');
+    this.showModes((root) => renderRunOver(root, opts, retry, () => this.leave()), 'results');
     if (opts.tone === 'win') this.undress = dress(this.ui.firstElementChild as HTMLElement, 'win');
   }
 
-  /** Ends the run in progress (a quit or a leave). The run records its own result once. */
-  private endRun() {
-    this.run?.quit();
-    this.run = null;
-    this.runKind = null;
+  /** Saves the run in progress as it stands; one that is over is forgotten (its records are its own). */
+  private keepRun() {
+    const { run } = this;
+    if (run instanceof ArcadeRun) keepRun('arcade', run.done() ? undefined : run.save());
+    else if (run instanceof SurvivalRun) keepRun('survival', run.done() ? undefined : run.save());
   }
 
-  /** Quits a run (or training) to the title: the match is left and the run recorded. */
-  private quitRun() {
-    this.endRun();
-    this.leave(true);
-    this.show('title');
+  /** Puts the run down: it waits, saved, on the title. */
+  private dropRun() {
+    this.run = null;
+    this.runKind = null;
+    this.runFight = false;
+  }
+
+  /** End run: the one way to give a run up, so it asks first. */
+  private async askEndRun() {
+    const { run } = this;
+    const x = await this.ask('End this run?', run instanceof ArcadeRun ? 'The stage you reached goes into your records.' : 'Your streak goes into your records.', [['stay', 'Keep the run', 'big primary'], ['end', 'End run', 'danger']]);
+    if (x !== 'end' || !run || this.run !== run) return;
+    run.quit();
+    this.keepRun();
+    this.leave();
   }
 
   /** A match ended, as the local seat saw it: the records, the run's result, the victory track. */
@@ -1421,8 +1498,10 @@ export class App {
       mode: this.runKind ?? this.mode,
     });
     const run = this.run;
+    this.runFight = false;
     if (run instanceof ArcadeRun) run.recordResult(won);
     else if (run instanceof SurvivalRun) run.recordResult(won, this.survivalHp(seat, me.load));
+    this.keepRun();
     music.play('victory');
   }
 
@@ -1563,7 +1642,7 @@ export class App {
     el.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="${held ? 'Paused' : 'Menu'}"><h3>${held ? 'Paused' : 'Menu'}</h3>${held ? '' : '<p>The match keeps running.</p>'}
       <button data-x="stay" class="big primary">Keep fighting</button>
       <div class="pause-row"><button data-x="moves">Move list</button><button data-x="settings">Settings</button></div>
-      <button data-x="go" class="danger">Leave match</button></div>`;
+      <button data-x="go" class="danger">Leave match${this.runFight ? '<small>Counts as a loss</small>' : ''}</button></div>`;
     this.ui.appendChild(el);
     el.querySelector<HTMLElement>('[data-x="stay"]')!.focus({ preventScroll: true });
     el.addEventListener('click', (e) => {
@@ -1572,19 +1651,51 @@ export class App {
       sfx.play('uiClick');
       switch (b.dataset.x) {
         case 'moves':
-          showMoveList(this.ui, this.profiles[0].load.hero, () => {});
+          showMoveList(this.ui, this.runLoad().hero, () => {});
           break;
         case 'settings':
           this.openSettingsOver(b);
           break;
         case 'go':
-          this.leave();
+          this.leaveMatch();
           break;
         default:
           el.remove();
           this.setHold(false);
       }
     });
+  }
+
+  /** Leave match: a run's fight counts as lost and the run goes on from its own screen; any other match goes to the title. */
+  private leaveMatch() {
+    const { run } = this;
+    if (!run) return this.leave();
+    if (this.runFight) run.recordResult(false);
+    this.runFight = false;
+    this.keepRun();
+    this.leave(true);
+    this.afterRunFight();
+  }
+
+  /** A small card over a menu. Resolves with the button pressed; 'stay' is also what Back and Escape press. */
+  private ask(title: string, text: string, buttons: [id: string, label: string, cls: string][]): Promise<string> {
+    const el = document.createElement('div');
+    el.className = 'modal pause';
+    el.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p>${esc(text)}</p>
+      ${buttons.map(([id, label, cls]) => `<button data-x="${id}" class="${cls}">${esc(label)}</button>`).join('')}</div>`;
+    this.ui.appendChild(el);
+    const from = document.activeElement;
+    el.querySelector<HTMLElement>('[data-x]')!.focus({ preventScroll: true });
+    return new Promise((done) =>
+      el.addEventListener('click', (e) => {
+        const x = (e.target as HTMLElement).dataset.x;
+        if (!x) return;
+        sfx.play('uiClick');
+        el.remove();
+        if (from instanceof HTMLElement) from.focus({ preventScroll: true });
+        done(x);
+      }),
+    );
   }
 
   /** Settings over the pause card. */
@@ -1602,8 +1713,8 @@ export class App {
   }
 
   private leave(silent = false) {
-    // (a silent leave starts another match at once, so a run in progress carries on; a real leave ends it)
-    if (!silent) this.endRun();
+    // (a silent leave starts another match at once, so a run in progress carries on; a real one puts it down)
+    if (!silent) this.dropRun();
     this.attempt++;
     clearTimeout(this.endTimer);
     if (this.screen === 'game') this.endGameView();
