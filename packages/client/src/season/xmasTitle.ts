@@ -15,7 +15,7 @@ const COATS = [
 ];
 
 /** The needle length for a screen this high; the garland hangs about 2.7 of them down. */
-const needle = (h: number) => (h <= 420 ? 11 : Math.min(24, Math.max(13, h * 0.036)));
+const needle = (h: number) => (h <= 480 ? h * 0.022 : Math.min(24, Math.max(13, h * 0.036)));
 export const garlandDrop = (h: number) => needle(h) * 2.7;
 
 /** The garland for a screen of w x h: swags along the top edge, with warm bulbs. */

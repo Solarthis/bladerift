@@ -22,5 +22,7 @@
 .x-sky { inset: 0; overflow: hidden; }
 .x-win { isolation: isolate; }
 .x-win .x-sky { z-index: -1; }
+/* a short screen: the logo steps down, clear of the garland */
+@media (max-height: 480px) and (min-height: 351px) { .x-title .title-wrap { padding-top: 14px; } }
 /* the two corner links sit on the garland: a darker glass keeps them readable */
 .x-title .arcade-back, .x-title .update-btn:not(.ready) { background: rgba(18, 12, 28, 0.72); }

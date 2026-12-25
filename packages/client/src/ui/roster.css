@@ -53,9 +53,6 @@
   text-transform: uppercase;
 }
 
-/* the title menu buttons share one width */
-.menu > button.big { width: 280px; max-width: 100%; }
-
 /* results: the round count stays big (styles.css .res-side div would shrink it) */
 .res-side .big-num { font-size: clamp(30px, 10vh, 56px); color: var(--ink); line-height: 1.05; margin: 1px 0; }
 
@@ -65,9 +62,11 @@
   padding: 7px 14px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); color: #e8e2f4;
   font: 800 13px Nunito, sans-serif; text-decoration: none; backdrop-filter: blur(6px);
 }
+/* (the two pills are slim: a thumb gets 44 px) */
+.arcade-back::before, .update-btn:not(.inline)::before { content: ''; position: absolute; inset: -7px 0; }
 .arcade-back:hover { background: rgba(255, 255, 255, 0.16); }
 
-/* the Update game button: top right of the title screen (mirrors All games), and inline in Settings */
+/* the Update button: top right of the title screen while an update is ready, and always inline in Settings */
 .update-btn {
   position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); z-index: 3;
   min-height: 0; padding: 7px 14px; border-radius: 99px; border: 0; background: rgba(255, 255, 255, 0.08); color: #e8e2f4;

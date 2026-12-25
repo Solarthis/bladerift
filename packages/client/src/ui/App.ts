@@ -192,10 +192,11 @@ export class App {
     // the page is put away (a call, another tab): a local match waits for the player; back again, its held picture is redrawn
     document.addEventListener('visibilitychange', () => (document.hidden ? this.pauseIfLocal() : this.redrawHeld()));
     setInterval(() => this.fit(), 1000);
-    // a newer release finished downloading: the Update buttons say so
+    // a newer release finished downloading: the Update buttons say so (the title's shows only then)
     window.addEventListener('bladerift:update-ready', () => {
       this.ui.querySelectorAll<HTMLElement>('.update-btn').forEach((b) => {
         b.classList.add('ready');
+        b.hidden = false;
         if (!b.dataset.busy) b.textContent = 'Update ready';
       });
     });
@@ -383,30 +384,29 @@ export class App {
 
   private render(s: Screen): string {
     switch (s) {
-      case 'title':
+      case 'title': {
+        const hero = heroOf(this.profiles[0].load.hero);
         return `<div class="title-bg" aria-hidden="true"><div class="title-art"></div><div class="title-rift"></div>${'<i class="ember"></i>'.repeat(14)}</div>
         <canvas class="title-hero left" aria-hidden="true"></canvas><canvas class="title-hero right" aria-hidden="true"></canvas>
         <div class="title-wrap">
           ${/\/bladerift\//.test(location.pathname) ? '<a class="arcade-back" href="../" aria-label="Back to all games">‹ All games</a>' : ''}
-          <button class="update-btn${updateReady() ? ' ready' : ''}" data-act="update">${updateReady() ? 'Update ready' : 'Update game'}</button>
+          <button class="update-btn ready" data-act="update"${updateReady() ? '' : ' hidden'}>Update ready</button>
           <div class="logo"><span>BLADE</span><span>RIFT</span></div>
           <div class="tag">One rift. Two fighters. Pick your blades.</div>
           <div class="menu">
-            <div class="menu-grid menu-grid-big">
-              <button class="big primary" data-act="arcade">Arcade</button>
-              <button class="big" data-act="survival">Survival</button>
-              <button class="big" data-act="training">Training</button>
+            <button class="menu-hero" data-act="fighter"><img src="${heroPortrait(hero)}" alt=""><span><b>${esc(hero.name)}</b><small>${esc(classOf(hero.cls).name)}</small></span><em>Change hero</em></button>
+            <button class="primary" data-act="arcade">Arcade</button>
+            <div class="menu-row">
+              ${this.lan ? '<button data-act="lan">Wi&#8209;Fi duel</button>' : ''}
+              ${onlineAvailable() ? '<button data-act="online">Play online</button>' : ''}
+              <button data-act="practice">Practice</button>
             </div>
-            <div class="menu-grid menu-grid-vs">
-              ${this.lan ? `<button class="big" data-act="lan">Join Wi&#8209;Fi duel</button>` : ''}
-              ${onlineAvailable() ? `<button class="big" data-act="online">Play online</button>` : ''}
-              <button class="big" data-act="practice">Practice vs bot</button>
-              <button class="big" data-act="local">Two players, one device</button>
-            </div>
-            <div class="row menu-small"><button data-act="fighter">Fighter</button><button data-act="movelist">Move list</button><button data-act="records">Records</button><button data-act="howto">How to play</button><button data-act="settings">Settings</button></div>
+            <div class="menu-row"><button data-act="survival">Survival</button><button data-act="training">Training</button><button data-act="local">2 players</button></div>
+            <div class="menu-row quiet"><button data-act="howto">How to play</button><button data-act="records">Records</button><button data-act="settings">Settings</button></div>
           </div>
           <div class="credit">Effects &amp; animation: PixelFX (MIT) · build ${esc(String(import.meta.env.VITE_RELEASE ?? 'dev'))}</div>
         </div>`;
+      }
       case 'fighter':
         return `<div class="hsel-host"></div>`;
       case 'online':
@@ -445,7 +445,7 @@ export class App {
     btn.textContent = r === 'offline' ? 'Offline: try later' : 'Up to date ✓';
     window.setTimeout(() => {
       delete btn.dataset.busy;
-      if (btn.isConnected) btn.textContent = 'Update game';
+      if (btn.isConnected) btn.textContent = updateReady() ? 'Update ready' : 'Update game';
     }, 2500);
   }
 
@@ -619,6 +619,7 @@ export class App {
         p.name = name;
         saveProfile(this.editing, p);
       },
+      onMoves: (id) => showMoveList(this.ui, id, () => {}),
       onDone: () => this.act('back', host),
       onCursor: () => sfx.play('uiHover'),
     });

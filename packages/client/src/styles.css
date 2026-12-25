@@ -176,9 +176,9 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .title-rift {
   position: absolute; left: 50%; top: 4%; width: min(46vw, 560px); height: 60%; transform: translateX(-50%);
   background: radial-gradient(ellipse 18% 50% at 50% 50%, rgba(255, 214, 140, 0.32), rgba(176, 108, 255, 0.18) 45%, transparent 72%);
-  animation: rift-pulse 4.2s ease-in-out infinite;
+  animation: title-glow 4.2s ease-in-out infinite;
 }
-@keyframes rift-pulse { 0%, 100% { opacity: 0.65; transform: translateX(-50%) scaleY(0.96); } 50% { opacity: 1; transform: translateX(-50%) scaleY(1.04); } }
+@keyframes title-glow { 0%, 100% { opacity: 0.65; transform: translateX(-50%) scaleY(0.96); } 50% { opacity: 1; transform: translateX(-50%) scaleY(1.04); } }
 .ember {
   position: absolute; bottom: -10px; width: 4px; height: 4px; border-radius: 50%;
   background: #ffcf7a; box-shadow: 0 0 8px 2px rgba(255, 170, 70, 0.75); opacity: 0;
@@ -211,19 +211,10 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .title-hero.left { -webkit-mask-image: linear-gradient(90deg, #000 72%, transparent); mask-image: linear-gradient(90deg, #000 72%, transparent); }
 .title-hero.right { -webkit-mask-image: linear-gradient(270deg, #000 72%, transparent); mask-image: linear-gradient(270deg, #000 72%, transparent); }
 .screen-title .title-wrap { position: relative; z-index: 2; }
-.screen-title .menu button.big {
-  min-width: 290px; background: linear-gradient(180deg, rgba(42, 30, 58, 0.88), rgba(22, 15, 32, 0.92));
-  border: 1px solid rgba(233, 182, 74, 0.55); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 236, 190, 0.12);
-  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s;
-}
-.screen-title .menu button.big:hover, .screen-title .menu button.big:focus-visible {
-  transform: translateY(-2px) scale(1.02); border-color: #ffd98a; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55), 0 0 18px rgba(233, 182, 74, 0.35);
-}
-.screen-title .menu .row button { background: rgba(20, 14, 30, 0.82); }
 .screen-title .tag { color: #e9dcc6; text-shadow: 0 2px 8px #000; }
 .screen-title .logo { filter: drop-shadow(0 6px 0 #2a1430) drop-shadow(0 0 34px rgba(233, 182, 74, 0.5)) drop-shadow(0 0 60px rgba(150, 90, 255, 0.35)); }
 @media (prefers-reduced-motion: reduce) { .title-art, .title-rift, .ember { animation: none; } }
-@media (max-height: 480px) { .title-hero { height: 88%; width: 30vw; } .screen-title .menu button.big { min-width: 250px; } }
+@media (max-height: 480px) { .title-hero { height: 88%; width: 30vw; } }
 @media (orientation: portrait) { .title-hero { display: none; } }
 
 .title-wrap {
@@ -259,17 +250,35 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   background-clip: text;
 }
 .tag { color: var(--dim); font-size: 15px; font-weight: 600; letter-spacing: 0.3px; margin-bottom: 4px; }
-.menu { display: flex; flex-direction: column; gap: 9px; align-items: center; }
-.menu .row { gap: 8px; }
-.menu button:not(.big) { min-width: 118px; }
-/* the title menu: two tiers, the big buttons (the modes, then the versus row) and a row of small ones under them */
-.screen-title .menu { width: min(780px, 100%); gap: clamp(8px, 1.6vh, 12px); }
-.menu-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(6px, 1.4vh, 10px); width: 100%; }
-.screen-title .menu .menu-grid > button.big { width: 100%; min-width: 0; min-height: clamp(42px, 9vh, 52px); padding: 6px 12px; font-size: clamp(16px, 3.6vh, 20px); }
-.screen-title .menu .menu-grid > button.big.primary { background: linear-gradient(180deg, #ffd98a 0%, #f0c05a 45%, #c8862f 100%); border-color: #fff0c0; color: #2a1406; text-shadow: 0 1px 0 rgba(255, 240, 200, 0.5); }
-.menu-grid-vs { grid-template-columns: repeat(auto-fit, minmax(200px, 260px)); justify-content: center; }
-.menu-small { gap: clamp(6px, 1.2vw, 10px); }
-.screen-title .menu .menu-small > button { min-width: 0; min-height: clamp(34px, 7vh, 40px); padding: 4px 14px; font-size: clamp(13px, 2.8vh, 15px); }
+/* the title menu: one column between the two heroes. Your hero, the gold Arcade, then rows of equal buttons */
+.menu { display: flex; flex-direction: column; gap: 8px; width: min(380px, 46vw); }
+.menu-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.menu button {
+  min-width: 0; min-height: var(--tap); padding: 4px 6px; font-size: 16px; white-space: nowrap;
+  font-family: var(--display); font-weight: 400; letter-spacing: 0.5px;
+  border: 1px solid rgba(233, 182, 74, 0.5); background: linear-gradient(180deg, rgba(42, 30, 58, 0.9), rgba(22, 15, 32, 0.94));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 236, 190, 0.12);
+}
+.menu button:hover, .menu button:focus-visible { border-color: var(--gold-hi); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 16px rgba(233, 182, 74, 0.35); }
+.menu button.primary { min-height: 52px; font-size: 21px; border-color: #fff0c0; background: linear-gradient(180deg, #ffd98a 0%, #f0c05a 45%, #c8862f 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 3px 0 #6e4413, 0 8px 18px rgba(0, 0, 0, 0.45); }
+.menu .quiet button, .menu .menu-hero { font-family: var(--font); font-weight: 800; letter-spacing: 0; }
+.menu .quiet button { font-size: 13px; border-color: rgba(255, 230, 190, 0.2); }
+.menu .menu-hero { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 3px 12px 3px 4px; text-align: left; line-height: 1.15; }
+.menu-hero img { width: 40px; height: 40px; border-radius: 7px; object-fit: cover; object-position: 50% 14%; }
+.menu-hero span { flex: 1 1 auto; min-width: 0; }
+.menu-hero b, .menu-hero small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.menu-hero b { font-family: var(--display); font-weight: 400; letter-spacing: 0.3px; }
+.menu-hero small { color: var(--dim); font-size: 12px; }
+.menu-hero em { flex: none; color: var(--gold-hi); font-size: 13px; font-style: normal; }
+@media (orientation: portrait) { .menu { width: min(420px, 92vw); } }
+@media (min-width: 1200px) and (min-height: 900px) { .menu { zoom: 1.25; } }
+@media (max-height: 350px) {
+  .menu, .menu-row { gap: 5px; }
+  .menu button.primary { min-height: 46px; }
+  .menu .menu-hero { min-height: 44px; gap: 7px; }
+  .menu .quiet button, .menu-hero em { font-size: 12px; }
+  .menu-hero b { font-size: 14px; }
+}
 .credit { color: var(--dim); font-size: 11px; opacity: 0.6; margin-top: 4px; }
 
 /* ------------------------------------------------------------------ fighter */
@@ -1084,8 +1093,9 @@ body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline
   pointer-events: none;
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
+/* (the menus work upright too: only a match asks for landscape) */
 #rotate { display: none; }
-body.portrait #rotate {
+body.portrait[data-screen='game'] #rotate {
   display: flex;
   position: fixed;
   inset: 0;
@@ -1107,11 +1117,9 @@ body.portrait #rotate {
   #fname { padding: 6px 10px; }
   .done { margin-top: 6px; min-height: 40px; }
   button.big { min-width: 200px; min-height: 46px; padding: 8px 20px; font-size: 18px; }
-  .title-wrap { gap: 6px; }
+  .title-wrap { gap: 6px; padding: 0; }
   .logo { font-size: clamp(40px, 15vh, 60px); }
-  .tag { font-size: 13px; }
-  .menu { gap: 6px; }
-  .screen-title .menu .menu-grid > button.big { min-height: 40px; font-size: 16px; padding: 4px 8px; }
+  .tag { display: none; }
   .credit { display: none; }
   /* the three gear rows scroll sideways instead of wrapping, so the screen stays short */
   .tiles { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px 2px 4px; }
