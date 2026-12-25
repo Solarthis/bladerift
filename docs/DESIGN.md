@@ -1,93 +1,98 @@
-# Bladerift — design brief
+# Bladerift: design
 
-A lightweight web game: **two players fight each other** with medieval weapons in side-view arenas. Online by
-room code, on one Wi-Fi, two players on one device, or against a bot. Built on the Skyfire Squad scaffold
-(same stack, same online server pattern, same painted character rig).
+A light web game in which **two players fight each other** in side-view arenas: online by code, on one Wi-Fi, on one
+device, or against a bot. This page says what the game is and the rules its screens follow. How it is built is in
+`ARCHITECTURE.md`.
 
-## What the reference recording shows (and what we take from it)
+## Where it comes from
 
-The 5-second phone recording is a side-view, painted pixel-art action platformer played in landscape:
+The starting point was a five-second phone recording of a painted side-view action platformer, played in landscape.
+Bladerift takes its form from it (stick on the left, a cluster of buttons on the right, wide melee slashes, a dodge that goes
+through attacks, a flask with few uses, painted backdrops) and nothing else: no characters, art, names or levels. The
+pace and weight of the hits follow the measurements in `feel/mugen-reference.md`.
 
-| Seen in the recording | What Bladerift does with it |
-| --- | --- |
-| Left floating joystick; right thumb cluster: 2 weapon buttons, 2 skill buttons, jump, roll, heal | Same thumb layout: **Weapon A, Weapon B, Skill, Jump, Roll, Heal**, joystick on the left |
-| Fast melee: wide crescent slashes, thrusts, charged swings, hit flashes, big damage numbers | Every weapon has a combo with wind-up / active / recovery, crescent trails, hit-stop, shake and damage numbers |
-| Dodge roll through attacks | Roll with invulnerable frames and a cooldown: the core defensive move |
-| A health flask with limited uses | One flask per round, drunk over 0.8 s, interrupted by a hit |
-| A big boss health bar along the top | No bosses: **two fighter health bars** along the top, round wins under them |
-| Painted parallax biomes (crypt, burning ruins, moonlit bridge, forest) | Four original duel arenas with painted parallax backdrops |
-| Weapon icons on the buttons | Buttons show the equipped weapon's icon and cooldown sweep |
+## A match
 
-Bladerift is an original game in this genre (a 1v1 duelling platformer). It copies no characters, art, names or
-levels from the recording.
+1. Choose a **hero**. The hero brings everything with it: class, weapon, second weapon, skill, dodge and Rift Art. There is nothing
+   else to equip.
+2. Win **two rounds** (the lobby sets 1, 2 or 3). A round lasts 90, 120 or 180 seconds; when time runs out, the
+   higher share of health wins.
+3. The Rift gauge carries over from round to round. Health and the flask do not.
+4. Results, then a rematch, the lobby or the main menu.
 
-## Core loop
+## Heroes
 
-1. Pick a fighter (look), **two weapons** and **one skill**.
-2. Duel: first to **2 round wins** (best of 3; host can set 1 / 2 / 3). 90 s rounds; at time-out the higher health % wins.
-3. Between rounds both players may swap their loadout (8 s).
-4. Results screen; rematch or back to the lobby.
+Fourteen, named after figures from legend and history, in eight classes. The class sets health, speed, damage and how
+often one may dodge; a small per-hero tune sets, say, Jack apart from Humbaba. Designs, art and ability names are original:
+no hero copies another game's or show's version of the same figure.
 
-## Fighter controls
+## Actions
 
-| Action | Touch | Keyboard P1 | Keyboard P2 (same device) | Gamepad |
-| --- | --- | --- | --- | --- |
-| Move / aim down | joystick | A / D, S | ← / →, ↓ | left stick |
-| Jump (double jump) | Jump | W or Space | ↑ | A |
-| Weapon A | button | J | Numpad 1 / , | X |
-| Weapon B | button | K | Numpad 2 / . | Y |
-| Skill | button | L | Numpad 3 / / | RB |
-| Roll | button | Shift / I | Numpad 0 / ' | B |
-| Heal | button | H | Numpad + / ; | LB |
+Every screen, tile, key strip and page uses these names, and no others.
 
-Holding down + jump drops through a platform. Attacking in the air does an aerial; down + attack in the air does a plunge.
+| Action | What it does |
+|---|---|
+| **Light** | Quick strikes that chain. Down + Light launches. |
+| **Heavy** | The strong strike; some weapons hold it to charge. In the air, a plunge. Toward a close opponent, a throw. |
+| **Skill** | The hero's own special, on a cooldown. |
+| **Jump** | Again in the air; off walls; up from a ledge. Down + Jump drops through one. |
+| **Dodge** | Briefly untouchable, through the opponent too. In the air, a dash. |
+| **Block** | Held, it guards the front for a little damage. Pressed just before a hit, a **perfect block** parries it. |
+| **Stance** | Draws the hero's second weapon, with its own moves, made for the range the first one lacks. |
+| **Heal** | One flask a round. A hit while drinking spills it. |
+| **Rift Art** | With the gauge full, the hero's great move. From half, the **EX**: a stronger Skill. |
 
-## Weapons (any two)
+The keys and controller buttons are in the README; `packages/client/src/input/Controls.ts` is where they are set.
 
-| Weapon | Style | Signature |
-| --- | --- | --- |
-| **Scythe** | Slow, very wide arcs, long reach | 3rd hit hooks and **pulls the enemy in**; tip hits crit |
-| **Lance** | Long, narrow thrusts | Hold to charge a **lunge** that dashes across the arena |
-| **Twin Daggers** | Very fast 4-hit flurry, short reach | Hits from **behind crit** ×1.5 |
-| **Longsword** | Balanced 3-hit combo | 3rd hit **launches** upward |
-| **War Hammer** | Very slow, huge damage | 3rd hit is a **ground slam shockwave** |
-| **Bow** | Ranged arrows | Hold to charge a piercing arrow |
-| **Tower Shield** | Defence | Hold to **block** frontal hits; a block at the right moment **parries** and stuns; tap to bash |
+## Fairness
 
-## Skills (pick one)
+- Every attack can be parried; only a throw gets through a perfect block, and a throw can be broken.
+- No infinite combos: each further hit does less, and the tenth breaks the combo.
+- No press is lost: one made a little early is remembered.
+- Between equal bots, over all pairings, every hero wins between 40 and 60 % of its rounds.
 
-| Skill | Effect |
-| --- | --- |
-| **Fire Bomb** | Thrown arc, explodes, sets the target **burning** |
-| **Frost Shard** | Fast bolt; **slows** the target |
-| **Snare Trap** | Placed on the floor; **roots** whoever steps on it |
-| **Blink** | Short teleport forward with invulnerability |
+Those are not wishes. `npm run check` plays them out and fails when one no longer holds.
 
-## Combat rules
+## Arenas
 
-- 1000 HP per fighter. Hits cause hit-stun (longer for heavy weapons) and knockback; a 3-hit combo can't stun-lock
-  forever: after 4 consecutive hits within 1.2 s the defender gets a short invulnerable "break".
-- Roll: 0.36 s, invulnerable for the first 0.26 s, 0.7 s cooldown. Rolling through an enemy is allowed.
-- Heal flask: +30 % max HP over 0.8 s, one per round, cancelled by a hit (the charge is spent).
-- Skill cooldowns 6-9 s. Weapon B can be a second melee weapon, the bow or the shield.
-- Arena edges are walls (no ring-outs); platforms are one-way.
+| Arena | Character |
+|---|---|
+| Throne Hall | Candlelight, two balconies, a high gallery, a pillar at each end |
+| Moonlit Bridge | Open deck, two side ledges, a high perch in the middle |
+| Ember Keep | A battlement in the middle of the yard, long wall and lookout above it |
+| Sunken Crypt | The smallest: a tomb in the centre, little room to run |
+| Mistwood Grove | The widest and tallest, for archers and lancers |
+
+Walls close every arena; nobody falls out. Ledges are one-way.
 
 ## Modes
 
-- **Play online**: create a match (4-letter code, QR, share link) or join by code; spectators can watch.
-- **Same device (2 players)**: two keyboards halves or two gamepads, or split touch on a tablet.
-- **Practice vs bot**: easy / normal / hard bot that spaces, rolls, punishes and heals.
-- **LAN host**: the PC launcher serves the game on the Wi-Fi like Skyfire Squad.
+- **Arcade**: seven fights, the last one a boss, three continues.
+- **Survival**: one bot after another; health carries over, with a little back after each win.
+- **Practice**, **Training** (a dummy that stands, blocks or fights, input display, endless gauge) and **2 players**.
+- **Play online** by code, and a **Wi-Fi duel** when a computer in the house runs the host.
 
-## Technical approach (reused from Skyfire Squad)
+An arcade or survival run is saved as each fight starts and ends. It can be put down at any time and waits on the title. Only
+"End run" gives it up, and that asks first. Leaving a fight counts as losing it.
 
-- `packages/shared`: deterministic 60 Hz fighter simulation (movement, attacks, hit boxes, projectiles), binary
-  protocol, room (2 fighter seats + spectators), bot. The **same Room runs in the browser** for practice and same-device
-  play, so offline play exercises the real network path.
-- Server-authoritative netcode: client-side prediction of your own fighter, interpolation of the opponent, hit
-  decisions on the server with bounded lag compensation (rewind to what the attacker saw).
-- `packages/client`: Vite + Phaser 4 PWA; the painted hero rig (cut-out skeleton with IK) drives every attack pose,
-  so new weapons need only a weapon sprite and a pose table; procedural audio.
-- Online server: a separate Hostinger Node.js web app, like Skyfire's.
-- Web: `https://games.matsolutions.gy/bladerift/` (Skyfire stays at the root).
-- Art: weapon sprites, arena backdrops and new outfits generated with the Codex CLI image tool, then sliced and packed.
+## Rules for the screens
+
+- **One gold button a screen**, the thing most players came for: Arcade, Fight!, Keep fighting, Rematch. The rest is quiet.
+- Dark violet panels. Lilita One for names and buttons, Nunito for everything else.
+- Nothing to tap is smaller than 44 px (36 px in the training list); no text under 11 px, no running text under 12 px;
+  contrast at least 4.5 : 1.
+- **Back never destroys anything.** Escape and the browser's Back go one step back in the menus, like a controller's B, and
+  open the pause card in a match, like its Start. What cannot be undone asks first.
+- **The player comes first.** A local match stops when the page is hidden, the phone is turned upright, a controller drops
+  out or a card is open. It never starts before both fighters can be seen.
+- Menus work upright and sideways. Only a match asks to turn the device.
+- Fighters stay clear of the thumbs: the camera keeps both out from under the touch cluster.
+- Show the device in hand: keys to a keyboard, tiles to a touch screen, buttons to a controller.
+- No damage numbers in the fight; health bars, hit-stop, sparks and sound carry a hit. Training shows the numbers.
+- Say it in words a new player knows, and say what happens next ("Counts as a loss").
+
+## Christmas
+
+From 1 December through 5 January the title, the arenas and the screen after a win are dressed. It is decoration with
+limits: nothing in front of a fighter, no white over the sparks, nothing on the HUD, no change to platforms or hits. It
+is drawn in code, ends by itself, and Settings switches it off.

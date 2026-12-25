@@ -17,7 +17,7 @@ Read `docs/feel/mugen-reference.md` for the measured reference (timings, staging
 9. Bare settings: volumes per channel, graphics quality, keyboard remap, touch layout.
 
 ## Rules (all agents)
-- Repo: `C:\Users\vascu\Projects\bladerift`. Edit ONLY the files your task says you own. Read anything.
+- Edit ONLY the files your task says you own. Read anything.
 - Never commit, push, deploy, or touch hosting. Never run `git checkout`/`git stash`/`git reset`.
 - Other agents edit other files at the same time: when you run `npx tsc -p packages/client --noEmit` (or shared /
   server), only fix errors in YOUR files; ignore errors elsewhere.
