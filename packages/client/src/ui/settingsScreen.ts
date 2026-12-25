@@ -37,14 +37,14 @@ const ACTION_NAMES: Record<KeyAction, string> = {
   right: 'Move right',
   down: 'Down',
   jump: 'Jump',
-  a: 'Light attack',
-  b: 'Heavy attack',
+  a: 'Light',
+  b: 'Heavy',
   skill: 'Skill',
-  roll: 'Roll',
+  roll: 'Dodge',
   heal: 'Heal',
   special: 'Rift Art',
-  block: 'Block / perfect block',
-  stance: 'Stance (second weapon)',
+  block: 'Block',
+  stance: 'Stance',
 };
 
 const NUM_PREFS = ['volume', 'musicVol', 'sfxVol', 'voiceVol', 'shake', 'touchScale', 'touchOpacity'] as const;

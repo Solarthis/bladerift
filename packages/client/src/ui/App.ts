@@ -8,7 +8,7 @@ import { BootScene } from '../game/BootScene';
 import { GameScene, LocalPlayer } from '../game/GameScene';
 import { FramePacer, installPacer } from '../game/pacing';
 import { connectedPads, controlPrefs, GamepadSource, InputSource, isTouchDevice, keyLabels, KEY_LABEL, KeyboardSource, KeyScheme, MergedSource, PAD_LABELS, refreshControls, TouchSource } from '../input/Controls';
-import { onPadConnection, onPadPress, setPause, startPadNav } from '../input/PadNav';
+import { onPadConnection, onPadPress, pressBack, setPause, startPadNav } from '../input/PadNav';
 import { Profile, Session } from '../net/Session';
 import { localRoom } from '../net/transport';
 import { attachGuest, dialHost, DirectLink, directRoom, HostListener } from '../net/p2p';
@@ -37,6 +37,7 @@ import { ArcadeRun, arcadeSummary, ArcadeStage, renderLadder, renderRunOver, ren
 import { hasPlayed, recordMatch, renderStats } from './stats';
 import { DummyMode, mountTraining, Training } from './training';
 import { showMoveList } from './moveList';
+import { mountKeyStrip, wantsKeyStrip } from './keyStrip';
 import { dress } from '../season/season';
 
 /**
@@ -177,6 +178,12 @@ export class App {
   private attempt = 0;
   /** The local match whose fight is on screen (loaded, VS card gone): its intro may run out (see openFight, holdLocal). */
   private seenWorld: Room['world'] = null;
+  /** Takes the key strip away (ui/keyStrip.ts). */
+  private dropKeyStrip = () => {};
+  /** Off the title the browser's history holds one entry of ours, so its Back comes to us (see trackBack). */
+  private trail = false;
+  /** The next popstate is ours: the title gave that entry back. */
+  private ownPop = false;
   /** Takes the Christmas theme off the screen shown (season/season.ts). */
   private undress = () => {};
 
@@ -218,7 +225,7 @@ export class App {
     // controllers: menus, pause, and a toast when one is plugged in or out (see PadNav)
     onPadPress(unlock);
     setPause(() => {
-      if (this.screen === 'game' && this.hud) this.confirmLeave();
+      if (this.screen === 'game' && this.hud) this.openPause();
     });
     onPadConnection((pad, on) => {
       const n = on ? connectedPads().length : 0;
@@ -227,6 +234,11 @@ export class App {
       if (!on) this.pauseIfLocal();
     });
     startPadNav();
+    // Escape and the browser's Back do what a controller's B does (each open panel answers its own Escape first)
+    addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && e.isTrusted && !e.defaultPrevented && this.screen !== 'fighter' && this.goBack()) e.preventDefault();
+    });
+    addEventListener('popstate', () => this.onPopState());
     sfx.volume = prefs().volume;
     this.applyVolumes();
     this.bootPhaser();
@@ -308,12 +320,50 @@ export class App {
     });
   }
 
+  // ------------------------------------------------------------------ back
+
+  /** One step back: the open card or panel closes, a match opens its pause card, a menu goes where its Back button goes. */
+  private goBack(): boolean {
+    if (this.screen === 'game' && this.hud && !this.ui.querySelector('.modal, .ml-overlay')) {
+      this.openPause();
+      return true;
+    }
+    return pressBack();
+  }
+
+  /** Every screen but the title keeps one history entry of ours over the page's own; the title gives it back. */
+  private trackBack() {
+    const away = this.screen !== 'title';
+    if (away === this.trail) return;
+    this.trail = away;
+    // (the page's own entry may lack the ?room= of the match being played)
+    if (away) history.pushState(null, '', this.mode === 'online' && this.code && this.sessions.length ? inviteLink(this.code) : undefined);
+    else {
+      this.ownPop = true;
+      history.back();
+    }
+  }
+
+  private onPopState() {
+    const ours = this.ownPop;
+    this.ownPop = false;
+    // the browser's Back took our entry: do what Escape does, and unless that led to the title put the entry back
+    if (!ours && this.trail) {
+      this.trail = false;
+      this.goBack();
+      this.trackBack();
+    }
+    // (an invite link's code goes with the match it was for)
+    if (this.screen === 'title' && new URL(location.href).searchParams.has('room')) history.replaceState(null, '', location.pathname);
+  }
+
   // ------------------------------------------------------------------ screens
 
   private show(s: Screen) {
     this.teardown(s);
     this.screen = s;
     document.body.dataset.screen = s;
+    this.trackBack();
     const track = TRACK[s];
     if (track) music.play(track);
     // (the match, the run screens and the records draw their own content: see startGameView, showModes, records)
@@ -352,6 +402,7 @@ export class App {
     this.teardown('modes');
     this.screen = 'modes';
     document.body.dataset.screen = 'modes';
+    this.trackBack();
     music.play(track);
     this.ui.innerHTML = '';
     draw(this.ui);
@@ -364,10 +415,9 @@ export class App {
       this.heroSel?.destroy();
       this.heroSel = null;
     }
-    if (this.screen === 'settings') {
-      this.settingsUi?.destroy();
-      this.settingsUi = null;
-    }
+    // (the settings may also be up over a match: openSettingsOver)
+    this.settingsUi?.destroy();
+    this.settingsUi = null;
     if (next !== 'game') {
       if (this.training) this.dropTraining();
       this.trainingOn = false;
@@ -629,7 +679,14 @@ export class App {
   private mountSettingsUi(root: HTMLElement) {
     const host = root.querySelector<HTMLElement>('.settings-host');
     if (!host) return;
-    this.settingsUi = mountSettings(host, {
+    this.settingsUi = this.settingsIn(host, () => this.show('title'), () => {
+      const b = host.querySelector<HTMLElement>('.update-btn');
+      if (b) this.act('update', b);
+    });
+  }
+
+  private settingsIn(host: HTMLElement, onBack: () => void, onUpdate?: () => void) {
+    return mountSettings(host, {
       version: CURRENT_RELEASE,
       onChange: (p) => {
         sfx.volume = p.volume;
@@ -638,11 +695,8 @@ export class App {
         refreshControls();
         applyPrefsToDocument();
       },
-      onBack: () => this.show('title'),
-      onUpdate: () => {
-        const b = host.querySelector<HTMLElement>('.update-btn');
-        if (b) this.act('update', b);
-      },
+      onBack,
+      onUpdate,
     });
   }
 
@@ -1001,7 +1055,9 @@ export class App {
       }
       this.inputs = inputs;
       const hud = (this.hud = new Hud(this.ui));
-      this.hud.onMenu = () => this.confirmLeave();
+      this.hud.onMenu = () => this.openPause();
+      this.dropKeyStrip();
+      if (inputs.length === 1 && !isTouchDevice() && wantsKeyStrip(this.trainingOn)) this.dropKeyStrip = mountKeyStrip(this.ui.querySelector<HTMLElement>('.hud')!);
       stopPrebake();
       this.wakeLoop();
       const scene = this.game!.scene.getScene('game') as GameScene;
@@ -1099,6 +1155,7 @@ export class App {
         // the K.O. slow-mo fades the HUD (its banners stay up) until the next round's intro. The result words (PERFECT,
         // DOUBLE K.O., TIME OVER) belong to the K.O. sequence in the scene, so the DOM does not draw them again.
         if (e.why === 0) this.fadeHud(true);
+        if (!this.trainingOn) this.dropKeyStrip();
         if (e.winner === mySeat && !this.stat.tookDamage && e.why === 0) this.stat.perfects++;
         break;
       }
@@ -1407,6 +1464,7 @@ export class App {
     this.localHold = false;
     this.game?.scene.stop('game');
     this.rest();
+    this.dropKeyStrip();
     this.hud?.destroy();
     this.hud = null;
     this.touch?.destroy();
@@ -1487,35 +1545,60 @@ export class App {
   /** Opens the pause card over a local match the player can no longer see or control. */
   private pauseIfLocal() {
     if (this.screen !== 'game' || !this.hud || !this.isLocalMatch() || this.ui.querySelector('.modal, .ml-overlay')) return;
-    this.confirmLeave();
+    this.openPause();
   }
 
-  /** The move list opened from a match (the leave card or the training menu): the local match holds still until it closes. */
+  /** The move list opened from the training menu: the local match holds still until it closes. */
   private openMoveList() {
     this.setHold(true);
     showMoveList(this.ui, this.profiles[0].load.hero, () => this.setHold(false));
   }
 
-  private confirmLeave() {
-    // the local match holds still while the card is up; Keep fighting (or the move list's Close) resumes it
+  /** The pause card. A local match holds still while it is up; the move list and the settings open over it and return to it. */
+  private openPause() {
     this.setHold(true);
+    const held = this.localHold;
     const el = document.createElement('div');
-    el.className = 'modal';
-    el.innerHTML = `<div class="card"><h3>Leave the duel?</h3><div class="row"><button data-x="stay" class="primary">Keep fighting</button><button data-x="moves">Move list</button><button data-x="go">Leave</button></div></div>`;
+    el.className = 'modal pause';
+    el.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="${held ? 'Paused' : 'Menu'}"><h3>${held ? 'Paused' : 'Menu'}</h3>${held ? '' : '<p>The match keeps running.</p>'}
+      <button data-x="stay" class="big primary">Keep fighting</button>
+      <div class="pause-row"><button data-x="moves">Move list</button><button data-x="settings">Settings</button></div>
+      <button data-x="go" class="danger">Leave match</button></div>`;
     this.ui.appendChild(el);
+    el.querySelector<HTMLElement>('[data-x="stay"]')!.focus({ preventScroll: true });
     el.addEventListener('click', (e) => {
-      const x = (e.target as HTMLElement).dataset.x;
-      if (x === 'moves') {
-        el.remove();
-        this.openMoveList();
-        return;
-      }
-      if (x === 'go') this.leave();
-      if (x) {
-        el.remove();
-        this.setHold(false);
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-x]');
+      if (!b) return;
+      sfx.play('uiClick');
+      switch (b.dataset.x) {
+        case 'moves':
+          showMoveList(this.ui, this.profiles[0].load.hero, () => {});
+          break;
+        case 'settings':
+          this.openSettingsOver(b);
+          break;
+        case 'go':
+          this.leave();
+          break;
+        default:
+          el.remove();
+          this.setHold(false);
       }
     });
+  }
+
+  /** Settings over the pause card. */
+  private openSettingsOver(from: HTMLElement) {
+    const el = document.createElement('div');
+    el.className = 'modal pause-settings';
+    this.ui.appendChild(el);
+    this.settingsUi = this.settingsIn(el, () => {
+      this.settingsUi?.destroy();
+      this.settingsUi = null;
+      el.remove();
+      from.focus({ preventScroll: true });
+    });
+    el.querySelector<HTMLElement>('.back')?.focus({ preventScroll: true });
   }
 
   private leave(silent = false) {

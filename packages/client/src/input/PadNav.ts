@@ -5,6 +5,7 @@
  *   right stick         scrolls the panel
  *   A                   presses the focused control (a range input steps with left / right instead)
  *   B                   back: the panel's own Escape handling first, then its Back / Close / Keep fighting button
+ *                       (the Escape key and the browser's Back press the same button: see pressBack)
  *   Start               in a match: pause (see setPause); on a card in a match: resume; in menus: as A
  *   LB / RB             the previous / next tab where a screen has tabs (Settings)
  *
@@ -30,8 +31,9 @@ const SCROLL = 18;
 const OVERLAY = '.modal, .ml-overlay, [aria-modal="true"]';
 /** What the pad can focus. */
 const FOCUSABLE = 'button, a[href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
-/** B presses the first of these in the active panel (Back arrows, Close, Keep fighting, Quit on a run screen). */
-const BACK = '[data-ml-close], [data-x="stay"], .hdr .back, [data-act="back"], .md-back, [data-act="close"]';
+/** B presses the first of these in the active panel (Close, Keep fighting, Back arrows, Cancel, the way out of a result). */
+const BACK =
+  '[data-ml-close], [data-x="stay"], .hdr .back, .hsel-back, [data-act="back"], .md-back, [data-act="close"], .center-msg [data-act="leave"], .res-acts [data-act="leave"], .md-over [data-act="menu"]';
 
 export type PadListener = (key: Key) => void;
 
@@ -195,8 +197,14 @@ export function padBack(root: HTMLElement) {
   target.dispatchEvent(down);
   target.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
   if (down.defaultPrevented || !root.isConnected) return;
-  const btn = [...root.querySelectorAll<HTMLElement>(BACK)].find(visible);
-  if (btn) btn.click();
+  pressBack(root);
+}
+
+/** Presses the panel's way back. False: there is none here (the title, or a match with nothing over it). */
+export function pressBack(root = scope()): boolean {
+  const btn = root && [...root.querySelectorAll<HTMLElement>(BACK)].find(visible);
+  btn?.click();
+  return !!btn;
 }
 
 /** LB / RB: the neighbouring tab. */

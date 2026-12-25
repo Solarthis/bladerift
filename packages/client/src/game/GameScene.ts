@@ -3368,7 +3368,7 @@ export class GameScene extends Phaser.Scene {
       const k = vw / css; // game pixels per CSS pixel
       // left-handed: the stick is on the right and the buttons on the left, so the insets swap sides
       const lefty = touchLeftHanded();
-      const clusterIn = cluster && cluster.width > 0 ? (lefty ? Math.max(0, cluster.right) : Math.max(0, css - cluster.left)) * k * 0.7 : 0;
+      const clusterIn = cluster && cluster.width > 0 ? (lefty ? Math.max(0, cluster.right) : Math.max(0, css - cluster.left)) * k : 0;
       const stickIn = stick && stick.width > 0 && clusterIn ? (lefty ? Math.max(0, css - stick.left) : Math.max(0, stick.right)) * k * 0.45 : 0;
       this.insets.left = lefty ? clusterIn : stickIn;
       this.insets.right = lefty ? stickIn : clusterIn;

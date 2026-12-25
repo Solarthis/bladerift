@@ -895,6 +895,8 @@ body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline
   opacity: 0.75;
 }
 .hud-menu:hover { opacity: 1; }
+/* (a thumb gets 44 px of it) */
+.hud-menu::before { content: ''; position: absolute; inset: -14px -6px -2px; }
 .hud-banner {
   position: absolute;
   left: 0;
@@ -978,13 +980,12 @@ body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline
   transition: transform 0.06s ease, box-shadow 0.12s, opacity 0.12s;
 }
 .tb i { position: absolute; inset: 0; background: center / cover no-repeat; border-radius: 8px; }
-.tb span { display: none; }
-/* the two attack tiles share the weapon art: a caption tells them apart, and the heavy one burns hotter */
-.tb-a span, .tb-b span {
-  display: block; position: absolute; left: 0; right: 0; top: 2px; z-index: 2; text-align: center;
+.tb-cap {
+  position: absolute; left: 0; right: 0; top: 2px; z-index: 2; text-align: center;
   font-family: var(--display); font-size: 11px; letter-spacing: 0.5px; text-transform: uppercase;
   color: #fff4e0; text-shadow: 0 1px 2px #000, 0 0 4px #000;
 }
+/* the two attack tiles share the weapon art: the heavy one burns hotter */
 .tb-b { border-color: rgba(255, 120, 60, 0.75); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45), 0 0 10px rgba(255, 90, 30, 0.45); }
 .tb-b i { filter: saturate(1.25) contrast(1.08); }
 .tb-b i::after {
@@ -992,7 +993,7 @@ body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline
   background: radial-gradient(ellipse 80% 70% at 50% 90%, rgba(255, 90, 20, 0.55), transparent 70%);
   mix-blend-mode: screen;
 }
-.tb-b span { color: #ffc27a; }
+.tb-b .tb-cap { color: #ffc27a; }
 .tb em {
   position: absolute;
   right: 4px;
@@ -1074,8 +1075,16 @@ body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline
   z-index: 20;
   padding: 16px;
 }
-.modal .card { text-align: center; display: flex; flex-direction: column; gap: 14px; min-width: 260px; }
+.modal > .card { text-align: center; display: flex; flex-direction: column; gap: 14px; min-width: 260px; }
 .modal h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 22px; }
+.modal p { margin: -8px 0 0; color: var(--dim); font-size: 14px; font-weight: 700; }
+button.danger { border-color: rgba(224, 69, 60, 0.7); color: #ffb0a6; }
+button.danger:hover { border-color: #ff8a78; }
+/* the pause card, and the settings that open over it */
+.pause .card { width: min(340px, 100%); gap: 10px; padding: 16px; background: var(--panel-solid); }
+.pause .big { min-width: 0; }
+.pause-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modal.pause-settings { background: linear-gradient(180deg, #1c122b, var(--bg)); }
 .toast {
   position: fixed;
   left: 50%;

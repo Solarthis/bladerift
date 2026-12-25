@@ -384,12 +384,13 @@
 /* ------------------------------------------------------------------ cinematic: HUD out of the way */
 /* game/cinematic.ts puts .cinematic on the HUD root during a Rift Art: the panels, clock and menu fade out fast and
    come back slower; the combo counter and the banners (K.O. after an Art finish) stay. */
-.hud > .hp-side, .hud > .hud-mid, .hud > .hud-menu, .hud > .hud-net { transition: opacity 0.25s ease-out, transform 0.25s ease-out; }
+.hud > .hp-side, .hud > .hud-mid, .hud > .hud-menu, .hud > .hud-net, .hud > .key-strip { transition: opacity 0.25s ease-out, transform 0.25s ease-out; }
 .hud.cinematic > .hp-side,
 .hud.cinematic > .hud-mid,
 .hud.cinematic > .hud-vs,
 .hud.cinematic > .hud-menu,
-.hud.cinematic > .hud-net {
+.hud.cinematic > .hud-net,
+.hud.cinematic > .key-strip {
   opacity: 0 !important;
   pointer-events: none;
   transition: opacity 80ms linear, transform 80ms linear;
@@ -520,6 +521,18 @@
 .cine-flick { inset: 0; background: #fff; opacity: 0; }
 .cine-white { inset: 0; opacity: 0; background: radial-gradient(circle at var(--ax) var(--ay), #fff 0 45%, #fff4dc 100%); }
 
+/* ------------------------------------------------------------------ key strip (ui/keyStrip.ts) */
+.key-strip {
+  position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; padding: 6px 14px; border-radius: 10px;
+  background: rgba(13, 10, 20, 0.62); font: 700 13px var(--font); text-shadow: 0 1px 2px #000;
+}
+.hud > .key-strip { pointer-events: none; }
+.key-strip kbd {
+  display: inline-block; min-width: 22px; margin-right: 6px; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(255, 230, 190, 0.35);
+  background: rgba(255, 240, 210, 0.1); color: var(--gold-hi); font: 400 13px var(--display); text-align: center;
+}
+
 /* ------------------------------------------------------------------ touch: joystick */
 .stick-base { overflow: visible; }
 .stick-arrow {
@@ -606,7 +619,7 @@ html[data-left-handed='true'] .tbuttons {
 .tb-block { right: calc(var(--step) * 2); bottom: var(--step); }
 .tb-stance { right: calc(var(--step) * 2); bottom: calc(var(--step) * 2); }
 /* the stance tile shows the weapon it switches to, with a small swap badge in its corner */
-.tb-stance .tb-badge { position: absolute; left: 3px; top: 3px; width: 36%; height: 36%; border-radius: 50%; background: rgba(8, 6, 14, 0.72) center / cover no-repeat; box-shadow: 0 0 0 1px rgba(255, 216, 120, 0.75); pointer-events: none; }
+.tb-stance .tb-badge { position: absolute; left: 3px; bottom: 3px; width: 36%; height: 36%; border-radius: 50%; background: rgba(8, 6, 14, 0.72) center / cover no-repeat; box-shadow: 0 0 0 1px rgba(255, 216, 120, 0.75); pointer-events: none; }
 .tb-art.ready { border-width: 2px; }
 .tb-art i { filter: grayscale(0.85) brightness(0.5); }
 .tb-art.ready i { filter: none; }
