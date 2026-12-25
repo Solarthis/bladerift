@@ -18,6 +18,7 @@ import { announcer } from '../audio/Announcer';
 import { buzz, prefs } from '../ui/prefs';
 import { buildArena, type ArenaView } from '../render/arena';
 import { queueArena, releaseArenas } from '../render/arenaArt';
+import { festive, loadSeason } from '../season/season';
 import { StageLights, type LitBody } from '../render/lighting';
 import { colorOf, accentOf } from '../ui/colors';
 import { koCinematic, playSuperCinematic, superConnect } from './cinematic';
@@ -634,6 +635,8 @@ export class GameScene extends Phaser.Scene {
   preload() {
     // this match's arena, the thrown items and the relics of Vault of Ages
     queueArena(this, (this.game0?.arena ?? ARENAS[0]).theme);
+    // (usually here since the title; not for a guest who came in by a link)
+    if (festive()) void loadSeason();
     for (const k of [...ITEM_SPRITES, ...RELIC_SPRITES]) if (!this.textures.exists(k)) this.load.image(k, `assets/art/${k}.png`);
   }
 

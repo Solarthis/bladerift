@@ -40,7 +40,7 @@ import { DummyMode, mountTraining, Training } from './training';
 import { showMoveList } from './moveList';
 import { mountHowto } from './howto';
 import { mountKeyStrip, wantsKeyStrip } from './keyStrip';
-import { dress } from '../season/season';
+import { dress, festive, loadSeason } from '../season/season';
 
 /**
  * Screens. `game` hides the menus (the match runs under #ui); `modes` is a run's own screens (the arcade ladder, the
@@ -683,6 +683,8 @@ export class App {
         this.pacer.full = p.highRefresh;
         refreshControls();
         applyPrefsToDocument();
+        // (switched on over a match: the next one is dressed)
+        if (festive()) void loadSeason();
       },
       onBack,
       onUpdate,

@@ -1,7 +1,9 @@
 /**
  * The Christmas theme's switch. Always loaded, and small: the theme itself (season/xmas.ts) is a chunk of its own that is
- * fetched the first time a screen is dressed, so out of season nobody downloads it. It is paint only, over the menus.
+ * fetched the first time a screen or an arena is dressed, so out of season nobody downloads it. It is paint only.
  */
+import type Phaser from 'phaser';
+import type { BuildStageFx } from '../render/stageFx/types';
 import { prefs } from '../ui/prefs';
 
 /** 1 December through 5 January (the twelfth day of Christmas), both included, every year. */
@@ -31,13 +33,24 @@ export const festive = (): boolean => prefs().festive && seasonOpen();
 /** What gets dressed: the title, and the screen after a win (the results, or a cleared ladder). */
 export type Dressed = 'title' | 'win';
 
-type Theme = Record<Dressed, (screen: HTMLElement) => () => void>;
+type Theme = Record<Dressed, (screen: HTMLElement) => () => void> & {
+  /** The key of an arena picture (wall-, floor- or p-<theme>) in its Christmas dress, or `key` itself if it has none. */
+  dressed(textures: Phaser.Textures.TextureManager, key: string): string;
+  stageSnow: BuildStageFx;
+};
 let theme: Promise<Theme | null> | null = null;
+let here: Theme | null = null;
 
 /** The theme's code, once per page. Null when it cannot load: the game stays plain, and the next screen tries again. */
 export function loadSeason(): Promise<Theme | null> {
-  return (theme ??= import('./xmas').catch(() => (theme = null)));
+  return (theme ??= import('./xmas').then(
+    (x) => (here = x),
+    () => (theme = null),
+  ));
 }
+
+/** The theme for an arena about to be built: null when it is off or its code has not come (that match is a plain one). */
+export const arenaSeason = (): Theme | null => (festive() ? here : null);
 
 /** How often a dressed screen left open looks at the date again. */
 const RECHECK_MS = 30_000;

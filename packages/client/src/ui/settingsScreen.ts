@@ -117,7 +117,7 @@ function audioTab(p: Prefs): string {
 function videoTab(p: Prefs): string {
   return `<section class="card st-card"><h3>Picture</h3>
     ${qualitySeg(p.quality)}
-    ${seasonOpen() ? check('festive', 'Christmas theme', 'Snow and Santa on the title, through 5 January', p.festive) : ''}
+    ${seasonOpen() ? check('festive', 'Christmas theme', 'Santa on the title, snow on the stages. Through 5 January', p.festive) : ''}
     ${slider('shake', 'Screen shake', 'Explosions, hits and recoil', 0, 1, 0.1, p.shake)}
     ${check('highRefresh', 'High refresh rate', 'Every frame on 90-144 Hz screens. Uses more battery', p.highRefresh)}
     ${canFullscreen() ? check('fullscreen', 'Fullscreen in matches', 'Fullscreen and landscape on the first tap', p.fullscreen) : ''}

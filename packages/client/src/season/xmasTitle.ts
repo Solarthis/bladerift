@@ -1,18 +1,6 @@
 /** What hangs still on the title: the evergreen garland along the top edge, and the logo's snow and Santa hat. */
+import { BULBS, bulb, garlandAlong, seeded } from './evergreen';
 import { canvas, hat, pixelRatio } from './santa';
-
-/** A seeded random, so the garland and the snow keep their shape when they are drawn again. */
-const seeded = (seed: number) => () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-
-const BULBS = ['#ffb24a', '#ff8f3a', '#ffd27a', '#ff6a4a'];
-/** The garland's coats, back to front: colour, needle length and width (in needle units), share of the points drawn. */
-const COATS = [
-  { color: '#07120e', len: 0.86, width: 0.2, share: 1 },
-  { color: '#143526', len: 0.78, width: 0.13, share: 1 },
-  { color: '#24583d', len: 0.66, width: 0.1, share: 0.8 },
-  { color: '#3f7d57', len: 0.5, width: 0.08, share: 0.45 },
-  { color: '#dfe9fa', len: 0.34, width: 0.15, share: 0.42, snow: true },
-];
 
 /** The needle length for a screen this high; the garland hangs about 2.7 of them down. */
 const needle = (h: number) => (h <= 480 ? h * 0.022 : Math.min(24, Math.max(13, h * 0.036)));
@@ -22,47 +10,17 @@ export const garlandDrop = (h: number) => needle(h) * 2.7;
 export function garland(w: number, h: number): HTMLCanvasElement {
   const u = needle(h);
   const { el, g } = canvas('x-garland', w, Math.ceil(u * 4.6));
-  g.lineCap = 'round';
   const rnd = seeded(0x5e1f);
   const swags = Math.max(3, Math.round(w / 270));
   const span = w / swags;
   const dip = (x: number) => u * (0.1 + 6 * (x / span % 1) * (1 - (x / span % 1)));
-  for (const c of COATS) {
-    g.strokeStyle = c.color;
-    g.lineWidth = Math.max(0.6, u * c.width);
-    g.beginPath();
-    for (let x = 0; x <= w; x += u * 0.07) {
-      if (rnd() > c.share) continue;
-      const a = c.snow ? -Math.PI / 2 + (rnd() - 0.5) * 2 : rnd() * Math.PI * 2;
-      const len = u * c.len * (0.55 + rnd() * 0.45);
-      const nx = x + (rnd() - 0.5) * u * 0.2;
-      const ny = dip(x) - (c.snow ? u * 0.34 * rnd() : 0);
-      g.moveTo(nx, ny);
-      g.lineTo(nx + Math.cos(a) * len, ny + Math.sin(a) * len * (c.snow ? 0.5 : 0.85));
-    }
-    g.stroke();
-  }
+  garlandAlong(g, 0, w, dip, u, rnd);
   const gap = span / Math.max(2, Math.round(span / (u * 3.4)));
   for (let i = 0; i < Math.round(w / gap); i++) {
     const x = (i + 0.5) * gap;
     bulb(g, x, dip(x) + u * (i % 2 ? 0.35 : 0.8), u * 0.24, BULBS[i % BULBS.length]);
   }
   return el;
-}
-
-function bulb(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string) {
-  const glow = g.createRadialGradient(x, y, 0, x, y, r * 4.2);
-  glow.addColorStop(0, `${color}aa`);
-  glow.addColorStop(0.35, `${color}40`);
-  glow.addColorStop(1, `${color}00`);
-  g.fillStyle = glow;
-  g.fillRect(x - r * 4.2, y - r * 4.2, r * 8.4, r * 8.4);
-  for (const [c, k] of [[color, 1], ['#fff6dc', 0.5]] as const) {
-    g.fillStyle = c;
-    g.beginPath();
-    g.ellipse(x - (1 - k) * r * 0.3, y - (1 - k) * r * 0.2, r * 0.85 * k, r * k, 0, 0, 7);
-    g.fill();
-  }
 }
 
 /**

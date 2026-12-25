@@ -41,9 +41,9 @@ describe('arena art', () => {
   });
 
   it('between matches only the next arena keeps its textures', () => {
-    const keys = ['wall-hall', 'floor-hall', 'p-hall', 'pillar-hall', 'wall-crypt', 'p-crypt', 'hero-sprites-3', 'arena-plain', 's-bomb'];
+    const keys = ['wall-hall', 'floor-hall', 'p-hall', 'pillar-hall', 'wall-hall-x', 'wall-crypt', 'p-crypt', 'floor-crypt-x', 'hero-sprites-3', 'arena-plain', 's-bomb'];
     const gone: string[] = [];
     releaseArenas({ getTextureKeys: () => keys, remove: (k: string) => gone.push(k) } as never, 'crypt');
-    expect(gone).toEqual(['wall-hall', 'floor-hall', 'p-hall', 'pillar-hall']);
+    expect(gone).toEqual(['wall-hall', 'floor-hall', 'p-hall', 'pillar-hall', 'wall-hall-x']);
   });
 });

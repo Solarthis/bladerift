@@ -9,6 +9,9 @@ import { snowfall } from './snow';
 import { garland, garlandDrop, logoSnow } from './xmasTitle';
 import './xmas.css';
 
+/** The arenas' part of the theme. */
+export { dressed, snowfall as stageSnow } from './xmasArena';
+
 const stillness = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 

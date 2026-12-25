@@ -44,8 +44,9 @@ and the second player 2; a controller unplugged mid-match pauses a local match, 
 
 ## Christmas
 
-From 1 December through 5 January (the device's own date) the title gets a garland, snow and Santa, and he flies past after
-a win. It ends by itself; Settings > Video switches it off. `?xmas=1` or `?xmas=0` in the address stands in for the calendar.
+From 1 December through 5 January (the device's own date) the title gets a garland, snow and Santa, he flies past after a
+win, and the arenas are dressed too: garlands, snow on stone and branch, and snow in the air behind the fighters. It ends by
+itself; Settings > Video switches it off. `?xmas=1` or `?xmas=0` in the address stands in for the calendar.
 
 ## Running it
 

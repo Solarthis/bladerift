@@ -4,6 +4,7 @@
  * before it fetch them ahead (prefetchArena). When a file fails to download, the arena is drawn in the hall's art.
  */
 import type Phaser from 'phaser';
+import { arenaSeason } from '../season/season';
 import { art } from './artUrl';
 
 const PLAIN = 'arena-plain';
@@ -18,7 +19,12 @@ export function arenaFiles(theme: string): [string, string][] {
 /** Loads what the arena still lacks (in a scene's preload); a file that will not come brings the hall's in its place. */
 export function queueArena(scene: Phaser.Scene, theme: string) {
   const queue = (t: string) => {
-    for (const [key, url] of arenaFiles(t)) if (!scene.textures.exists(key)) scene.load.image(key, url);
+    for (const [key, url] of arenaFiles(t)) {
+      if (scene.textures.exists(key)) continue;
+      scene.load.image(key, url);
+      // (its Christmas dress is painted as it comes in, one picture at a time, not all three as the match begins)
+      scene.load.once(`filecomplete-image-${key}`, () => arenaSeason()?.dressed(scene.textures, key));
+    }
   };
   queue(theme);
   if (theme === 'hall') return;
@@ -45,9 +51,9 @@ export function prefetchArena(theme: string) {
   }
 }
 
-/** Drops the art of every arena but this one (between matches: about 20 MB of textures each). */
+/** Drops the art of every arena but this one, its Christmas copies (`-x`, season/xmasArena.ts) too: about 20 MB of textures each. */
 export function releaseArenas(textures: Phaser.Textures.TextureManager, keep: string) {
-  for (const key of textures.getTextureKeys()) if (/^(wall|floor|p|pillar)-/.test(key) && !key.endsWith(`-${keep}`)) textures.remove(key);
+  for (const key of textures.getTextureKeys()) if (/^(wall|floor|p|pillar)-/.test(key) && key.split('-')[1] !== keep) textures.remove(key);
 }
 
 /** The texture to draw a part of the arena with: the theme's own, the hall's, or plain dark stone. */

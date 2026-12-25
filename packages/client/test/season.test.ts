@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dress, festive, forced, inSeason, seasonOpen } from '../src/season/season';
+import { arenaSeason, dress, festive, forced, inSeason, loadSeason, seasonOpen } from '../src/season/season';
+import { dressed } from '../src/season/xmasArena';
 import { prefs, setPref } from '../src/ui/prefs';
 
 const at = (y: number, m: number, d: number, h = 12, min = 0, s = 0) => new Date(y, m - 1, d, h, min, s);
@@ -74,6 +75,9 @@ describe('dressing a screen', () => {
     dress(screen, 'title')();
     await loaded();
     expect(theme).toMatchObject({ loads: 0, on: [], off: 0 });
+    // (nor does an arena wait for it: that match is a plain one)
+    vi.setSystemTime(at(2027, 12, 24));
+    expect(arenaSeason()).toBe(null);
   });
   it('dresses in season and takes everything off once', async () => {
     vi.setSystemTime(at(2027, 12, 24));
@@ -100,5 +104,34 @@ describe('dressing a screen', () => {
     vi.advanceTimersByTime(30_000);
     expect(theme.off).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('dressing an arena', () => {
+  it('goes by the date and the switch at each match, on a page left open', async () => {
+    vi.setSystemTime(at(2028, 1, 5, 23, 59, 59));
+    await loadSeason();
+    expect(arenaSeason()).not.toBe(null);
+    setPref('festive', false);
+    expect(arenaSeason()).toBe(null);
+    setPref('festive', true);
+    vi.setSystemTime(at(2028, 1, 6, 0, 0));
+    expect(arenaSeason()).toBe(null);
+  });
+
+  /** A texture manager holding `have`. */
+  const textures = (have: string[]) => ({ exists: (k: string) => have.includes(k), get: () => ({ getSourceImage: () => ({ width: 8, height: 8 }) }), addImage: (k: string) => have.push(k) }) as never;
+
+  it('keeps what is already painted, and the plain picture where there is nothing to add', () => {
+    expect(dressed(textures(['wall-grove', 'wall-grove-x']), 'wall-grove')).toBe('wall-grove-x');
+    expect(dressed(textures(['p-hall']), 'p-hall')).toBe('p-hall');
+    expect(dressed(textures(['floor-embers']), 'floor-embers')).toBe('floor-embers');
+    expect(dressed(textures(['arena-plain']), 'arena-plain')).toBe('arena-plain');
+  });
+  it('falls back to the plain picture on a device that has no canvas to give', () => {
+    const have = ['wall-bridge'];
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
+    expect(dressed(textures(have), 'wall-bridge')).toBe('wall-bridge');
+    expect(have).toEqual(['wall-bridge']);
   });
 });
