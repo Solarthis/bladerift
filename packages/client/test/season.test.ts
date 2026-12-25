@@ -125,6 +125,7 @@ describe('dressing an arena', () => {
   it('keeps what is already painted, and the plain picture where there is nothing to add', () => {
     expect(dressed(textures(['wall-grove', 'wall-grove-x']), 'wall-grove')).toBe('wall-grove-x');
     expect(dressed(textures(['p-hall']), 'p-hall')).toBe('p-hall');
+    expect(dressed(textures(['pillar-hall']), 'pillar-hall')).toBe('pillar-hall');
     expect(dressed(textures(['floor-embers']), 'floor-embers')).toBe('floor-embers');
     expect(dressed(textures(['arena-plain']), 'arena-plain')).toBe('arena-plain');
   });

@@ -115,9 +115,9 @@ export default defineConfig({
         clientsClaim: true,
         runtimeCaching: [
           {
-            urlPattern: /\/assets\/xmas-[^/]+\.(js|css)$/,
+            urlPattern: /\/assets\/xmas-[^/]+\.js$/,
             handler: 'CacheFirst',
-            options: { cacheName: 'bladerift-season', expiration: { maxEntries: 4 } },
+            options: { cacheName: 'bladerift-season', expiration: { maxEntries: 2 } },
           },
           {
             urlPattern: /\/assets\/characters\//,

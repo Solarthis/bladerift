@@ -90,7 +90,9 @@ export function logoSnow(logo: HTMLElement): HTMLImageElement {
   const first = logo.querySelector('span')?.getBoundingClientRect();
   if (first) {
     const w = fs * 0.74;
-    g.setTransform(dpr, 0, 0, dpr, (first.left - box.left + pad + w * 0.14) * dpr, (first.top - box.top + pad + w * 0.22) * dpr);
+    // (where the logo stands right under the screen's top edge, the hat is pulled down over the letter: it is seen whole)
+    const low = Math.max(w * 0.22, w * 0.86 + 2 - first.top);
+    g.setTransform(dpr, 0, 0, dpr, (first.left - box.left + pad + w * 0.14) * dpr, (first.top - box.top + pad + low) * dpr);
     g.rotate(-0.3);
     g.translate(-w / 2, -w * 0.72);
     hat(g, w / 100);

@@ -264,6 +264,7 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 }
 .menu button:hover, .menu button:focus-visible { border-color: var(--gold-hi); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 16px rgba(233, 182, 74, 0.35); }
 .menu button.primary { min-height: 52px; font-size: 21px; border-color: #fff0c0; background: linear-gradient(180deg, #ffd98a 0%, #f0c05a 45%, #c8862f 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 3px 0 #6e4413, 0 8px 18px rgba(0, 0, 0, 0.45); }
+.menu small > img { width: 18px; height: 18px; margin: -3px 5px -3px 0; border-radius: 4px; object-fit: cover; object-position: 50% 14%; vertical-align: middle; }
 .menu button > small { display: block; font-family: var(--font); font-size: 12px; font-weight: 800; line-height: 1.1; letter-spacing: 0; }
 .menu .quiet button, .menu .menu-hero { font-family: var(--font); font-weight: 800; letter-spacing: 0; }
 .menu .quiet button { font-size: 13px; border-color: rgba(255, 230, 190, 0.2); }
@@ -680,6 +681,8 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 /* a phone held upright: two small fighter cards (who, and as whom), the settings, and Fight! pinned to the foot */
 @media (orientation: portrait) and (max-width: 480px) {
   .lobby { grid-template-rows: minmax(210px, 1fr) auto; }
+  /* (an online match's code goes under the fighters, not out of their height) */
+  .lobby:has(.code-box) { min-height: auto; grid-template-rows: minmax(280px, 1fr) auto; }
   .seat-hero small, .seat-meta, .seats .vs::before { display: none; }
   .seats .vs { width: 26px; }
   .vs span { font-size: 20px; }
@@ -737,6 +740,18 @@ input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .big-num { font-family: var(--display); font-size: 48px; line-height: 1.1; color: var(--ink); }
 .results .row { gap: clamp(6px, 1.2vw, 10px); }
 .results .res-acts button.big { min-width: 0; width: clamp(130px, 19vw, 230px); min-height: clamp(42px, 11vh, 56px); padding: 4px 14px; font-size: clamp(16px, 4.4vh, 21px); }
+
+/* a phone held upright: each card stacks, picture over the name and the numbers, the three buttons one under the other */
+@media (orientation: portrait) and (max-width: 480px) {
+  .res-row { width: 100%; align-items: stretch; gap: 6px; }
+  .res-row .vs { flex: none; }
+  .res-side { flex: 1 1 0; flex-direction: column; padding: 8px; }
+  .res-side b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .res-port { height: clamp(90px, 20vh, 170px); }
+  .res-body { width: 100%; }
+  .results .res-acts { width: 100%; }
+  .results .res-acts button.big { width: min(300px, 100%); }
+}
 
 /* ------------------------------------------------------------------ settings / how to */
 .settings { width: min(460px, 100%); margin: auto; display: flex; flex-direction: column; gap: 2px; padding: clamp(8px, 2.4vh, 18px) clamp(12px, 2.4vw, 22px); }
@@ -1077,7 +1092,7 @@ body.pad-nav :is(button, a, input, select, textarea, [tabindex]):focus { outline
 .modal h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 22px; }
 .modal p { margin: -8px 0 0; color: var(--dim); font-size: 14px; font-weight: 700; }
 button > small { pointer-events: none; }
-.pause .danger small { display: block; font-size: 12px; opacity: 0.85; }
+button.danger small { display: block; font-size: 12px; opacity: 0.85; }
 button.danger { border-color: rgba(224, 69, 60, 0.7); color: #ffb0a6; }
 button.danger:hover { border-color: #ff8a78; }
 /* the pause card, and the settings that open over it */
@@ -1104,6 +1119,8 @@ button.danger:hover { border-color: #ff8a78; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 /* (the foot of the lobby is Fight!) */
 body[data-screen='lobby'] .toast { top: max(8px, env(safe-area-inset-top)); bottom: auto; }
+/* (narrow: over the header only, at its full width) */
+@media (max-width: 760px) { body[data-screen='lobby'] .toast { width: max-content; max-width: calc(100vw - 16px); padding: 7px 12px; font-size: 13px; text-align: center; } }
 /* (the menus work upright too: only a match asks for landscape) */
 #rotate { display: none; }
 body.portrait[data-screen='game'] #rotate {
@@ -1120,6 +1137,9 @@ body.portrait[data-screen='game'] #rotate {
 .rot-card { display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .rot-card b { font-family: var(--display); font-weight: 400; font-size: 24px; color: var(--gold-hi); }
 .rot-card span { color: var(--dim); font-weight: 700; }
+.rot-card button { margin-top: 14px; min-width: 200px; }
+/* (a question asked from the cover comes over it) */
+.portrait .modal.ask { z-index: 60; }
 
 /* ------------------------------------------------------------------ short landscape phones */
 /* (the menu screens size themselves with clamp(.., vh, ..); this block only trims what clamp cannot) */

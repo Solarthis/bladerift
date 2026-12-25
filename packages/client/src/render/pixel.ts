@@ -373,6 +373,8 @@ function giveTex(scene: Phaser.Scene, tex: Phaser.Textures.CanvasTexture) {
 /** Largest frame (px) that is baked, and the most pixels a single effect may render per layer. */
 const BAKE_MAX_FRAME = 80000;
 const BAKE_MAX_PIXELS = 4000000;
+/** A frame over this takes a slow phone as long to paint as a game frame: such an effect is baked only between matches. */
+const BAKE_BIG_FRAME = 30000;
 /** An effect over this many (they play sped up) keeps every second frame. */
 const BAKE_HALF_PIXELS = 3000000;
 /** All baked sheets together (px): about 60 MB of GPU memory, and room for one more effect to finish. */
@@ -523,17 +525,41 @@ function startBake(scene: Phaser.Scene, mod: FxModule, opts: Record<string, unkn
   });
 }
 
-/** Bakes queued variants for up to `budgetMs` (at least one step), so the frames keep their pace; false: all are done. */
+/** Bakes queued variants between matches, for up to `budgetMs` (at least one step) at a time; false: all are done. */
 export function bakeFrames(budgetMs: number): boolean {
   const t0 = performance.now();
   while (bakeRequests.length && performance.now() - t0 < budgetMs) {
     const [scene, mod, opts] = bakeRequests.shift()!;
     startBake(scene, mod, opts);
   }
-  while (bakeStep() && performance.now() - t0 < budgetMs) {
+  while (bakeStep(bakeQueue[0]) && performance.now() - t0 < budgetMs) {
     // keep going while the budget lasts
   }
   return bakeRequests.length + bakeQueue.length > 0;
+}
+
+/** Time spent beyond the budgets of the frames so far (ms); below zero while a frame has some left. */
+let owed = 0;
+
+/**
+ * Bakes a little in a frame of a running match, but not of the big effects. A step cannot be cut short, so one that runs
+ * over is paid back by the frames after it, which bake nothing.
+ */
+export function bakeInMatch(budgetMs: number) {
+  owed -= budgetMs;
+  while (owed < 0) {
+    const t0 = performance.now();
+    const job = bakeQueue.find((j) => j.w * j.h <= BAKE_BIG_FRAME);
+    if (job) bakeStep(job);
+    else if (bakeRequests.length) {
+      const [scene, mod, opts] = bakeRequests.shift()!;
+      startBake(scene, mod, opts);
+    } else {
+      owed = 0;
+      return;
+    }
+    owed += performance.now() - t0;
+  }
 }
 
 /**
@@ -594,9 +620,8 @@ function packLayer(job: BakeJob, layer: BakeLayer) {
   layer.cuts.length = 0;
 }
 
-/** Renders the next frame of the first queued variant; false when nothing is queued. */
-function bakeStep(): boolean {
-  const job = bakeQueue[0];
+/** Renders the next frame of a queued variant, or packs it up; false when there is none. */
+function bakeStep(job: BakeJob | undefined): boolean {
   if (!job) return false;
   if (job.i < job.n) {
     if (job.i > 0) for (let k = 0; k < job.every; k++) job.fx.update(job.step / job.every);
@@ -613,7 +638,7 @@ function bakeStep(): boolean {
   const layer = !job.back.done ? job.back : job.front;
   packLayer(job, layer);
   if (layer === job.front) {
-    bakeQueue.shift();
+    bakeQueue.splice(bakeQueue.indexOf(job), 1);
     bakes.get(job.mod)!.set(job.key, {
       n: job.n,
       step: job.step,

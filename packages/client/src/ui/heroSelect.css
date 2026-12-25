@@ -484,8 +484,11 @@
   /* the kit blurbs would only be one truncated line here: the item names carry the kit and the info stack fits */
   .hsel-it p { display: none; }
   .hsel-gear { padding: 4px 6px; }
-  /* one row of colours, swiped sideways */
-  .hsel-sws { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  /* one row of colours, swiped sideways: it fades out where it goes on, and its end stops clear of the fade */
+  .hsel-sws {
+    display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-right: 26px;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+  }
 }
 /* the smallest phones: the class crests and the title go too */
 @media (max-height: 480px) and (max-width: 760px) {

@@ -282,7 +282,6 @@ export interface Lane {
 export const teamHeight = (w: number) => Math.round((w * TEAM_H) / TEAM_W);
 
 const FLIGHT_MS = 9000;
-const SPARKS = 26;
 /** Each gift: how far it drifts (in team widths) and how long it falls. */
 const GIFTS = [[-0.3, 1500], [0.55, 1750], [0.1, 1950]] as const;
 const PAPERS = [['#2f8f52', '#ffd98a'], ['#c9303c', '#fff3d6'], ['#8a4bd0', '#ffe9b0']] as const;
@@ -305,19 +304,23 @@ export class Santa {
 
   /** One crossing of the lane. */
   fly(lane: Lane) {
-    const speed = (lane.at(1)[0] - lane.at(0)[0]) / (FLIGHT_MS / 1000);
     const el = this.team(lane);
-    // the gold dust hangs in the air, so beside the sleigh it runs backwards at the speed of the flight
-    let dust = '';
-    for (let i = 0; i < SPARKS; i++) {
-      const life = 1.1 + Math.random() * 0.8;
-      const size = 1.2 + Math.random() * 1.8;
-      dust += `<i style="--dx:${-Math.round(speed * life)}px;--dy:${Math.round(8 + Math.random() * 22)}px;top:${Math.round(Math.random() * 9)}px;width:${size}px;height:${size}px;animation-duration:${life}s;animation-delay:${-Math.random() * life}s"></i>`;
-    }
-    el.insertAdjacentHTML('afterbegin', `<div class="x-dust">${dust}</div>`);
     const steps = Array.from({ length: 49 }, (_, i) => ({ transform: pose(lane, i / 48) }));
     this.flight = el.animate(steps, { duration: FLIGHT_MS, fill: 'both' });
     this.flight.onfinish = () => this.land();
+  }
+
+  /** The end of the sleigh's runners now, where the gold dust falls (snow.ts draws it); null when he is not flying. */
+  tail(): Point | null {
+    if (!this.lane || !this.flight) return null;
+    const { at, w } = this.lane;
+    const p = Number(this.flight.currentTime ?? 0) / FLIGHT_MS;
+    const [x, y] = at(p);
+    const [x1, y1] = at(p + 0.01);
+    const turn = Math.atan2(y1 - y, x1 - x);
+    // (from the team's middle: back along the way he goes, and down)
+    const [back, down] = [-w * 0.44, teamHeight(w) * 0.42];
+    return [x + back * Math.cos(turn) - down * Math.sin(turn), y + back * Math.sin(turn) + down * Math.cos(turn)];
   }
 
   /** Standing still at `p` of the lane (reduced motion). */

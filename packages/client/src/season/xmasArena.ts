@@ -72,41 +72,49 @@ function sheet(w: number, h: number): { el: HTMLCanvasElement; g: G } {
 /**
  * Snow on every top edge in a part of the picture: where a pixel's surroundings are lighter just below than just above,
  * something catches the light from over it, and that is where snow would lie. A few px thick, in the picture's own shapes.
+ * Worked out at half size (a match waits for it) and laid over the picture as one smooth layer.
  */
 function dust(g: G, [x0, y0, x1, y1]: Rect, k: number) {
-  const w = x1 - x0;
-  const top = Math.max(0, y0 - 4);
-  const h = Math.min(g.canvas.height, y1 + 4) - top;
-  const d = g.getImageData(x0, top, w, h);
+  const top = Math.max(0, y0 - 6);
+  const bottom = Math.min(g.canvas.height, y1 + 6);
+  const w = Math.ceil((x1 - x0) / 2);
+  const h = Math.ceil((bottom - top) / 2);
+  const half = sheet(w, h);
+  half.g.drawImage(g.canvas, x0, top, w * 2, h * 2, 0, 0, w, h);
+  const d = half.g.getImageData(0, 0, w, h);
   const px = d.data;
-  // brightness, averaged over 9 px along the row (single stones and leaves, not single pixels)
+  // brightness, averaged over 5 px along the row (single stones and leaves, not single pixels)
   const lum = new Float32Array(w * h);
-  const row = new Float32Array(w + 1);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0, i = y * w * 4; x < w; x++, i += 4) row[x + 1] = row[x] + px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11;
-    for (let x = 0; x < w; x++) {
-      const a = Math.max(0, x - 4);
-      const b = Math.min(w, x + 5);
-      lum[y * w + x] = (row[b] - row[a]) / (b - a);
+  const row = new Float32Array(w + 5);
+  for (let y = 0, i = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, i += 4) row[x + 2] = px[i] * 0.06 + px[i + 1] * 0.118 + px[i + 2] * 0.022;
+    row[0] = row[1] = row[2];
+    row[w + 2] = row[w + 3] = row[w + 1];
+    let sum = row[0] + row[1] + row[2] + row[3];
+    for (let x = 0, at = y * w; x < w; x++) {
+      sum += row[x + 4];
+      lum[at + x] = sum;
+      sum -= row[x];
     }
   }
+  const lit = new Uint32Array(px.buffer);
+  lit.fill(0);
   const thick = new Float32Array(w);
-  for (let y = Math.min(y1 - top, h - 4); y >= Math.max(3, y0 - top); y--) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      const under = lum[i + 3 * w];
+  // (the colour of the snow, its share of the pixel in the top byte)
+  const snow = (218 << 16) | (191 << 8) | 176;
+  for (let y = Math.min((y1 - top) >> 1, h - 3); y >= Math.max(1, (y0 - top) >> 1); y--) {
+    for (let x = 0, i = y * w; x < w; x++, i++) {
+      const under = lum[i + 2 * w];
       // (a lamp is not a ledge)
-      const edge = under < 110 ? clamp01((under - lum[i - 3 * w] - 9) / 14) : 0;
-      const a = (thick[x] = Math.max(edge, thick[x] * 0.78 - 0.06));
-      if (a <= 0) continue;
-      const p = i * 4;
-      const c = a * k;
-      px[p] += (176 - px[p]) * c;
-      px[p + 1] += (191 - px[p + 1]) * c;
-      px[p + 2] += (218 - px[p + 2]) * c;
+      const edge = under < 110 ? Math.min(1, (under - lum[i - w] - 9) / 14) : 0;
+      const fall = thick[x] * 0.6 - 0.11;
+      const a = edge > fall ? edge : fall;
+      if (a <= 0) thick[x] = 0;
+      else lit[i] = ((((thick[x] = a) * k * 255) << 24) | snow) >>> 0;
     }
   }
-  g.putImageData(d, x0, top);
+  half.g.putImageData(d, 0, 0);
+  g.drawImage(half.el, x0, top, w * 2, h * 2);
 }
 
 /** Snow blown against the foot of the wall. Level at both ends, so it goes on in the mirrored copy beside it. */
@@ -205,12 +213,15 @@ function noise(n: number, cells: readonly number[], rnd: () => number): G {
 /** How white the floor's snow is, and how much of it (DRESSING): more of either hides the outline of the grey heroes. */
 const SNOW_ALPHA = 0.56;
 
+/** The lie of the floor's snow, the same in every arena: worked out once. */
+let lie: ImageData | null = null;
+
 /** Snow lying in patches over `share` of the floor. */
 function paintFloor(g: G, share: number) {
   const n = 256;
   const w = g.canvas.width;
-  const snow = noise(n, [4, 9, 21, 47], seeded(5));
-  const d = snow.getImageData(0, 0, n, n);
+  lie ??= noise(n, [4, 9, 21, 47], seeded(5)).getImageData(0, 0, n, n);
+  const d = new ImageData(new Uint8ClampedArray(lie.data), n, n);
   const px = d.data;
   const stone = sheet(n, n);
   // (from the canvas: drawing the picture itself again would decode it twice)
@@ -230,8 +241,9 @@ function paintFloor(g: G, share: number) {
     px[i + 2] = 244;
     px[i + 3] = 255 * k * SNOW_ALPHA;
   }
-  snow.putImageData(d, 0, 0);
-  g.drawImage(snow.canvas, 0, 0, w, g.canvas.height);
+  const snow = sheet(n, n);
+  snow.g.putImageData(d, 0, 0);
+  g.drawImage(snow.el, 0, 0, w, g.canvas.height);
 }
 
 /** Snow along the top of the ledge strip, from its own upper edge down: the edge the fighters stand on stays where it was. */
@@ -270,7 +282,7 @@ function paintLedge(g: G, icicles: boolean) {
 export function dressed(textures: Phaser.Textures.TextureManager, key: string): string {
   const [part, theme] = key.split('-');
   const dress = DRESSING[theme];
-  if (!dress || (part === 'floor' && !dress.floor) || (part === 'p' && dress.indoors)) return key;
+  if (!dress || !['wall', 'floor', 'p'].includes(part) || (part === 'floor' && !dress.floor) || (part === 'p' && dress.indoors)) return key;
   const own = `${key}-x`;
   if (textures.exists(own)) return own;
   try {

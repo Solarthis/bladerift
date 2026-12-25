@@ -5,7 +5,7 @@ import {
 import type { NetGame, ViewFighter } from '../net/NetGame';
 import type { Session } from '../net/Session';
 import { touchLeftHanded, type InputSource } from '../input/Controls';
-import { bakeFrames, FighterCanvas, fighterLut, FxModule, FxSprite, paintLive, PIX, Pose, prewarmEffects, trimBakes } from '../render/pixel';
+import { bakeInMatch, FighterCanvas, fighterLut, FxModule, FxSprite, paintLive, PIX, Pose, prewarmEffects, trimBakes } from '../render/pixel';
 import { poseFor } from '../render/poses';
 import { warmFighter } from '../render/warm';
 import { heroHasSprites, heroSpritesReady, loadHeroSprites, releaseHeroes, spritesPending, SpriteFighterView } from '../render/spriteFighter';
@@ -20,7 +20,7 @@ import { buildArena, type ArenaView } from '../render/arena';
 import { queueArena, releaseArenas } from '../render/arenaArt';
 import { festive, loadSeason } from '../season/season';
 import { StageLights, type LitBody } from '../render/lighting';
-import { colorOf, accentOf } from '../ui/colors';
+import { colorOf, accentOf, css, nameColor } from '../ui/colors';
 import { koCinematic, playSuperCinematic, superConnect } from './cinematic';
 import { destroyKoSequence, playKoSequence, playRoundWinner, type KoHandle } from './koSequence';
 import { FightCamera } from './camera';
@@ -375,6 +375,8 @@ interface FighterView {
   createdAt?: number;
   /** Scene clock before which a failed atlas download is not asked for again. */
   retryAt?: number;
+  /** The rig stands in for sprites that would not come: it stays until they do. */
+  standIn?: boolean;
   /** The colour of this fighter's latest blow and when it was thrown (its victim flashes in it). */
   blowColor?: number;
   blowAt?: number;
@@ -585,6 +587,8 @@ export class GameScene extends Phaser.Scene {
   private lastPhase: string | null = null;
   /** This match's stage is loaded and built (App clears it when it asks for a new match). */
   ready = false;
+  /** The VS card, or the wait for the fighters, is over this stage (App): its frames have time to bake effects. */
+  covered = false;
 
   constructor() {
     super('game');
@@ -781,7 +785,7 @@ export class GameScene extends Phaser.Scene {
     bodies.length = 0;
     for (const v of shown) if (!(v.veil && !v.self)) bodies.push({ x: v.x, y: v.y, k: v.act === Act.KO ? 0.6 : 1 });
     this.stage?.update(rdt, bodies, this.floor);
-    bakeFrames(3);
+    bakeInMatch(this.covered ? 14 : 3);
   }
 
   /**
@@ -927,7 +931,7 @@ export class GameScene extends Phaser.Scene {
     else warmFighter(v.hero, v.weapons, v.skill);
     const img = this.add.image(v.x, v.y, canvas.key).setOrigin(canvas.originX, canvas.originY).setScale(canvas.worldScale).setDepth(10);
     const tag = this.add
-      .text(v.x, v.y - 70, r?.name ?? '', { fontFamily: 'Lilita One, sans-serif', fontSize: '12px', color: '#' + color.toString(16).padStart(6, '0'), stroke: '#0b0814', strokeThickness: 3 })
+      .text(v.x, v.y - 70, r?.name ?? '', { fontFamily: 'Lilita One, sans-serif', fontSize: '12px', color: css(nameColor(color)), stroke: '#0b0814', strokeThickness: 3 })
       .setOrigin(0.5, 1)
       .setDepth(30);
     fv = {
@@ -1062,7 +1066,8 @@ export class GameScene extends Phaser.Scene {
         fv.retryAt = this.clock + 2;
         void loadHeroSprites(this, v.hero);
       }
-      fv.rigImg.setVisible(!sprites || (!spritesPending(v.hero) && since > 1) || since > 12);
+      fv.standIn ||= !sprites || (!spritesPending(v.hero) && since > 1) || since > 12;
+      fv.rigImg.setVisible(fv.standIn);
     }
     if (fv.sprite) {
       // the round intro: each fighter plays its entrance while the round is being announced

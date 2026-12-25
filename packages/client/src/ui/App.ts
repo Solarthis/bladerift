@@ -8,7 +8,7 @@ import { BootScene } from '../game/BootScene';
 import { GameScene, LocalPlayer } from '../game/GameScene';
 import { FramePacer, installPacer } from '../game/pacing';
 import { connectedPads, GamepadSource, InputSource, isTouchDevice, KeyboardSource, KeyScheme, MergedSource, refreshControls, TouchSource } from '../input/Controls';
-import { onPadConnection, onPadPress, pressBack, setPause, startPadNav } from '../input/PadNav';
+import { keepFocus, onPadConnection, onPadPress, pressBack, setPause, startPadNav } from '../input/PadNav';
 import { Profile, Session } from '../net/Session';
 import { localRoom } from '../net/transport';
 import { attachGuest, dialHost, DirectLink, directRoom, HostListener } from '../net/p2p';
@@ -117,7 +117,7 @@ function saveProfile(i: number, p: Profile) {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Held intro (App.holdLocal): ticks left on it (the READY call), and the match tick after which it is never held. */
+/** Held intro (App.holdLocal): ticks left on it (the READY call), and how many ticks it is held at most. */
 const INTRO_HOLD_LEFT = 40;
 const INTRO_HOLD_MAX = 2400;
 /** Waiting for the stage and the fighters after the VS card: when to look again, say so, and give up (ms). */
@@ -190,6 +190,8 @@ export class App {
   private dropKeyStrip = () => {};
   /** Off the title the browser's history holds one entry of ours, so its Back comes to us (see trackBack). */
   private trail = false;
+  /** The way out on the "turn your device" cover. */
+  private readonly cover = document.querySelector<HTMLElement>('#rotate button')!;
   /** The next popstate is ours: the title gave that entry back. */
   private ownPop = false;
   /** Takes the Christmas theme off the screen shown (season/season.ts). */
@@ -254,8 +256,15 @@ export class App {
     // Escape and the browser's Back do what a controller's B does (each open panel answers its own Escape first)
     addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && e.isTrusted && !e.defaultPrevented && this.screen !== 'fighter' && this.goBack()) e.preventDefault();
+      if (e.key === 'Tab' && !e.defaultPrevented) keepFocus(e);
     });
     addEventListener('popstate', () => this.onPopState());
+    // (a reload on a menu comes back to the title with our entry still there)
+    this.trail = !!history.state?.trail;
+    this.cover.addEventListener('click', () => {
+      sfx.play('uiClick');
+      void this.leaveMatch();
+    });
     sfx.volume = prefs().volume;
     this.applyVolumes();
     this.bootPhaser();
@@ -313,7 +322,11 @@ export class App {
     setViewport(v.w, v.h, v.top);
     const upright = v.h > v.w && isTouchDevice();
     // (upright, the "turn your device" cover hides the fight)
-    if (document.body.classList.toggle('portrait', upright)) this.pauseIfLocal();
+    if (document.body.classList.toggle('portrait', upright)) {
+      this.pauseIfLocal();
+      const label = `Leave match${this.leaveCost()}`;
+      if (this.cover.dataset.label !== label) this.cover.innerHTML = this.cover.dataset.label = label;
+    }
     if (resized) this.redrawHeld();
   }
 
@@ -341,6 +354,8 @@ export class App {
 
   /** One step back: the open card or panel closes, a match opens its pause card, a menu goes where its Back button goes. */
   private goBack(): boolean {
+    // (under the "turn your device" cover only a question asked over it is in reach)
+    if (this.screen === 'game' && document.body.classList.contains('portrait') && !this.ui.querySelector('.modal.ask')) return true;
     if (this.screen === 'game' && this.hud && !this.ui.querySelector('.modal, .ml-overlay')) {
       this.openPause();
       return true;
@@ -351,10 +366,12 @@ export class App {
   /** Every screen but the title keeps one history entry of ours over the page's own; the title gives it back. */
   private trackBack() {
     const away = this.screen !== 'title';
+    // (it is marked, so a reload knows it; an invite link put in the address takes the mark away)
+    if (away && this.trail && !history.state?.trail) history.replaceState({ trail: true }, '');
     if (away === this.trail) return;
     this.trail = away;
     // (the page's own entry may lack the ?room= of the match being played)
-    if (away) history.pushState(null, '', this.mode === 'online' && this.code && this.sessions.length ? inviteLink(this.code) : undefined);
+    if (away) history.pushState({ trail: true }, '', this.mode === 'online' && this.code && this.sessions.length ? inviteLink(this.code) : undefined);
     else {
       this.ownPop = true;
       history.back();
@@ -454,6 +471,9 @@ export class App {
       case 'title': {
         const hero = heroOf(this.profiles[0].load.hero);
         const { arcade, survival } = savedRuns();
+        // (a run keeps the hero it began with: said when it is not the one shown here)
+        const other = (run?: { hero: number }) => (run && run.hero !== hero.id ? heroOf(run.hero) : null);
+        const [ah, sh] = [other(arcade), other(survival)];
         return `<div class="title-bg" aria-hidden="true"><div class="title-art"></div><div class="title-rift"></div>${'<i class="ember"></i>'.repeat(14)}</div>
         <canvas class="title-hero left" aria-hidden="true"></canvas><canvas class="title-hero right" aria-hidden="true"></canvas>
         <div class="title-wrap">
@@ -463,13 +483,13 @@ export class App {
           <div class="tag">One rift. Two fighters. Pick your blades.</div>
           <div class="menu">
             <button class="menu-hero" data-act="fighter"><img src="${heroPortrait(hero)}" alt=""><span><b>${esc(hero.name)}</b><small>${esc(classOf(hero.cls).name)}</small></span><em>Change hero</em></button>
-            <button class="primary" data-act="arcade">${arcade ? `Continue arcade<small>Stage ${arcade.stage} of 7</small>` : 'Arcade'}</button>
+            <button class="primary" data-act="arcade">${arcade ? `Continue arcade<small>Stage ${arcade.stage} of 7${ah ? ` as ${esc(ah.name)}` : ''}</small>` : 'Arcade'}</button>
             <div class="menu-row">
               ${this.lan ? '<button data-act="lan">Wi&#8209;Fi duel</button>' : ''}
               ${onlineAvailable() ? '<button data-act="online">Play online</button>' : ''}
               <button data-act="practice">Practice</button>
             </div>
-            <div class="menu-row"><button data-act="survival">Survival${survival ? `<small>Fight ${survival.wins + 1}</small>` : ''}</button><button data-act="training">Training</button><button data-act="local">2 players</button></div>
+            <div class="menu-row"><button data-act="survival">Survival${survival ? `<small>${sh ? `<img src="${heroPortrait(sh)}" alt="as ${esc(sh.name)}, " title="${esc(sh.name)}">` : ''}Fight ${survival.wins + 1}</small>` : ''}</button><button data-act="training">Training</button><button data-act="local">2 players</button></div>
             <div class="menu-row quiet"><button data-act="howto">How to play</button><button data-act="records">Records</button><button data-act="settings">Settings</button></div>
           </div>
           <div class="credit">Effects &amp; animation: PixelFX (MIT) · build ${esc(String(import.meta.env.VITE_RELEASE ?? 'dev'))}</div>
@@ -786,7 +806,7 @@ export class App {
         this.startLocal('practice');
         break;
       case 'local':
-        if (isTouchDevice() && !this.keys && !connectedPads().length)
+        if (isTouchDevice() && !this.keys && connectedPads().length < 2)
           void this.ask('Two players, one device', 'This needs a keyboard or two controllers. Connect them to this device, press any button, and try again.', [['stay', 'OK', 'big primary']]);
         else this.startLocal('local');
         break;
@@ -1000,14 +1020,14 @@ export class App {
     s.on('end', (m: MatchEndMsg) => {
       this.lastEnd = m;
       this.onMatchOver(m, s);
-      void this.drawFoe();
       clearTimeout(this.endTimer);
       this.endTimer = window.setTimeout(() => {
         if (this.screen === 'game' && this.sessions[0] === s) {
           this.endGameView();
           // a run's fight goes to the run's own screens; any other match to the results
-          if (this.runKind) this.afterRunFight();
-          else this.show('results');
+          if (this.runKind) return this.afterRunFight();
+          this.show('results');
+          void this.drawFoe();
         }
       }, 3200);
     });
@@ -1027,9 +1047,12 @@ export class App {
   private startGameView() {
     if (!this.game) return;
     const lead = this.sessions[0];
+    const training = this.trainingOn;
     const go = () => {
       // (cancelled while the game was still starting)
       if (this.sessions[0] !== lead) return;
+      // (the "Loading" screen, as any but the match's own, puts training down)
+      this.trainingOn = training;
       // both fighters' atlases onto the GPU now: they finish while the VS card is up
       const g0 = this.sessions[0]?.game;
       if (g0) for (const f of g0.fighters(performance.now())) prefetchHeroSprites(f.hero, this.game!.textures);
@@ -1070,6 +1093,7 @@ export class App {
       this.wakeLoop();
       const scene = this.game!.scene.getScene('game') as GameScene;
       scene.ready = false;
+      scene.covered = true;
       this.game!.scene.start('game', { players: inputs, primary: this.sessions[0] });
       scene.onEvent = (e) => {
         this.hud?.onEvent(e, this.sessions[0].roster, this.sessions[0].game!);
@@ -1123,17 +1147,23 @@ export class App {
     const lead = this.sessions[0];
     const world = this.room?.world ?? null;
     const scene = this.game!.scene.getScene('game') as GameScene;
-    const t0 = performance.now();
+    let last = performance.now();
+    let waited = 0;
     let note: HTMLElement | null = null;
     const look = () => {
       const g = lead?.game;
       if (this.screen !== 'game' || this.sessions[0] !== lead || !g) return;
-      const waited = performance.now() - t0;
-      const heroes = g.fighters(performance.now()).map((f) => f.hero);
+      // (time put away, paused or upright is not spent waiting: a phone may stop its downloads meanwhile)
+      const now = performance.now();
+      const idle = this.localHold || this.toTurn;
+      if (!idle) waited += now - last;
+      last = now;
+      const heroes = g.fighters(now).map((f) => f.hero);
       const textures = this.game!.textures;
       for (const h of heroes) if (!heroDrawable(h)) prefetchHeroSprites(h, textures);
-      if ((scene.ready && heroes.length > 1 && heroes.every(heroDrawable)) || waited > GATE_MAX) {
+      if (!idle && ((scene.ready && heroes.length > 1 && heroes.every(heroDrawable)) || waited > GATE_MAX)) {
         note?.remove();
+        scene.covered = false;
         this.seenWorld = world;
         return;
       }
@@ -1434,11 +1464,15 @@ export class App {
     this.runFight = false;
   }
 
-  /** End run: the one way to give a run up, so it asks first. */
+  /** A run given up is gone, so that is asked first. */
+  private async sureToEnd(run: ArcadeRun | SurvivalRun) {
+    const x = await this.ask('End this run?', run instanceof ArcadeRun ? 'The stage you reached goes into your records.' : 'Your streak goes into your records.', [['stay', 'Keep the run', 'big primary'], ['end', 'End run', 'danger']]);
+    return x === 'end' && this.run === run;
+  }
+
   private async askEndRun() {
     const { run } = this;
-    const x = await this.ask('End this run?', run instanceof ArcadeRun ? 'The stage you reached goes into your records.' : 'Your streak goes into your records.', [['stay', 'Keep the run', 'big primary'], ['end', 'End run', 'danger']]);
-    if (x !== 'end' || !run || this.run !== run) return;
+    if (!run || !(await this.sureToEnd(run))) return;
     run.quit();
     this.keepRun();
     this.leave();
@@ -1480,16 +1514,17 @@ export class App {
   }
 
   /** The VS card as the match starts: both heroes, names, arena and mode. Presentation only; it takes no input. */
-  private vsSplash(tries = 0) {
-    const s = this.sessions[0];
+  private vsSplash(tries = 0, s = this.sessions[0]) {
     const g = s?.game;
-    if (!s || !g || this.screen !== 'game') return;
+    if (!g || this.sessions[0] !== s || this.screen !== 'game') return;
+    // (a phone still held upright sees it once it is turned)
+    if (this.toTurn) return void window.setTimeout(() => this.vsSplash(tries, s), GATE_POLL);
     const fs = g.fighters(performance.now());
     const mine = fs.find((f) => f.self) ?? fs[0];
     const theirs = fs.find((f) => f !== mine) ?? fs[1];
     // both fighters appear with the first world snapshot: wait a little for them
     if (!mine || !theirs) {
-      if (tries < 40) window.setTimeout(() => this.vsSplash(tries + 1), 50);
+      if (tries < 40) window.setTimeout(() => this.vsSplash(tries + 1, s), 50);
       else this.openFight();
       return;
     }
@@ -1532,13 +1567,22 @@ export class App {
    */
   private holdLocal(room: Room) {
     const step = room.tick.bind(room);
+    let world = room.world;
+    let held = 0;
     room.tick = () => {
       if (this.localHold) return;
       const w = room.world;
-      // no FIGHT while the match is still loading or behind the VS card (40 s at most, should the card never come)
-      if (w && w !== this.seenWorld && w.tick < INTRO_HOLD_MAX) w.holdIntro(INTRO_HOLD_LEFT);
+      if (w !== world) [world, held] = [w, 0];
+      // no FIGHT while the match is still loading or behind the VS card (40 s at most, should the card never come), nor
+      // before the phone it starts on is turned
+      if (w && w !== this.seenWorld && (this.toTurn || held++ < INTRO_HOLD_MAX)) w.holdIntro(INTRO_HOLD_LEFT);
       step();
     };
+  }
+
+  /** A local match that has not begun, on a phone held upright: it waits, its VS card too, until the phone is turned. */
+  private get toTurn() {
+    return document.body.classList.contains('portrait') && this.isLocalMatch() && this.room!.world !== this.seenWorld;
   }
 
   /** No match on screen: the frame loop sleeps (nothing of the canvas shows behind a menu), and effects are baked ahead. */
@@ -1590,8 +1634,7 @@ export class App {
 
   /** Opens the pause card over a local match the player can no longer see or control. */
   private pauseIfLocal() {
-    if (this.screen !== 'game' || !this.hud || !this.isLocalMatch() || this.ui.querySelector('.modal, .ml-overlay')) return;
-    this.openPause();
+    if (this.screen === 'game' && this.hud && this.isLocalMatch() && !this.toTurn) this.openPause();
   }
 
   /** The move list opened from the training menu: the local match holds still until it closes. */
@@ -1602,6 +1645,7 @@ export class App {
 
   /** The pause card. A local match holds still while it is up; the move list and the settings open over it and return to it. */
   private openPause() {
+    if (this.ui.querySelector('.modal, .ml-overlay')) return;
     this.setHold(true);
     const held = this.localHold;
     const el = document.createElement('div');
@@ -1609,7 +1653,7 @@ export class App {
     el.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="${held ? 'Paused' : 'Menu'}"><h3>${held ? 'Paused' : 'Menu'}</h3>${held ? '' : '<p>The match keeps running.</p>'}
       <button data-x="stay" class="big primary">Keep fighting</button>
       <div class="pause-row"><button data-x="moves">Move list</button><button data-x="settings">Settings</button></div>
-      <button data-x="go" class="danger">Leave match${this.runFight ? '<small>Counts as a loss</small>' : ''}</button></div>`;
+      <button data-x="go" class="danger">Leave match${this.leaveCost()}</button></div>`;
     this.ui.appendChild(el);
     el.querySelector<HTMLElement>('[data-x="stay"]')!.focus({ preventScroll: true });
     el.addEventListener('click', (e) => {
@@ -1624,7 +1668,7 @@ export class App {
           this.openSettingsOver(b);
           break;
         case 'go':
-          this.leaveMatch();
+          void this.leaveMatch();
           break;
         default:
           el.remove();
@@ -1633,11 +1677,35 @@ export class App {
     });
   }
 
-  /** Leave match: a run's fight counts as lost and the run goes on from its own screen; any other match goes to the title. */
-  private leaveMatch() {
+  /** Every round this match needs has been won: only the K.O. is still playing. */
+  private decided(w = this.room?.world) {
+    return !!w && w.phase === 'ko' && Math.max(...w.wins) >= w.settings.wins;
+  }
+
+  /** What leaving the match now does to the run it belongs to: a fight under way and undecided counts as lost. */
+  private leaving(): 'free' | 'loss' | 'end' {
     const { run } = this;
+    if (!run || !this.runFight || this.room?.world !== this.seenWorld || this.decided()) return 'free';
+    return run instanceof ArcadeRun && run.continues > 0 ? 'loss' : 'end';
+  }
+
+  private leaveCost() {
+    return { free: '', loss: '<small>Counts as a loss</small>', end: '<small>Ends the run</small>' }[this.leaving()];
+  }
+
+  /** Leave match: a run goes on from its own screen (see leaving for what it costs); any other match goes to the title. */
+  private async leaveMatch() {
+    const { run, room } = this;
     if (!run) return this.leave();
-    if (this.runFight) run.recordResult(false);
+    const cost = this.leaving();
+    if (cost === 'end' && !(await this.sureToEnd(run))) return;
+    if (this.runFight && this.decided()) {
+      // (the room plays the K.O. out at once and reports the match: onMatchOver)
+      this.localHold = false;
+      while (this.decided()) room!.tick();
+      await new Promise((r) => setTimeout(r));
+    }
+    if (cost !== 'free') run.recordResult(false);
     this.runFight = false;
     this.keepRun();
     this.leave(true);
@@ -1647,7 +1715,7 @@ export class App {
   /** A small card over a menu. Resolves with the button pressed; 'stay' is also what Back and Escape press. */
   private ask(title: string, text: string, buttons: [id: string, label: string, cls: string][]): Promise<string> {
     const el = document.createElement('div');
-    el.className = 'modal pause';
+    el.className = 'modal pause ask';
     el.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p>${esc(text)}</p>
       ${buttons.map(([id, label, cls]) => `<button data-x="${id}" class="${cls}">${esc(label)}</button>`).join('')}</div>`;
     this.ui.appendChild(el);

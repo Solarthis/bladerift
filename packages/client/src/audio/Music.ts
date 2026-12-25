@@ -227,8 +227,9 @@ function request(id: string | null, sec: number) {
   const tune = (m: AudioManifest | null) => {
     if (want !== id) return; // superseded or stopped meanwhile
     if (tuned(gr, id)) return; // already audible or loading
-    if (atlasLoading()) {
-      // the fighters come first: on a slow line a track would take half their bandwidth
+    if (atlasLoading() && document.body.dataset.screen !== 'results') {
+      // the fighters come first: on a slow line a track would take half their bandwidth (the results are in no hurry:
+      // what downloads there is the next opponent)
       window.setTimeout(tune, 250, m);
       return;
     }

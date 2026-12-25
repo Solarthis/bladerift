@@ -82,8 +82,8 @@ export function heroAtlas(hero: number): Promise<HeroAtlas | null> {
 /** The hero has sprites at all (its atlas may still be downloading). */
 export const hasAtlas = (hero: number) => !!revs[SPRITE_IDS[hero] ?? ''];
 
-/** The last download failed (the next ask tries again). */
-export const atlasFailed = (hero: number) => failedAt.has(hero);
+/** The last download failed, and no new one is on its way (the next ask tries again). */
+export const atlasFailed = (hero: number) => failedAt.has(hero) && !busy.has(hero);
 
 /** Still downloading (this hero, or any). */
 export const atlasLoading = (hero?: number) => (hero === undefined ? busy.size > 0 : busy.has(hero));

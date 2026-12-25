@@ -2,7 +2,8 @@
 // back), on the title screen, in a match, and in the iPhone home-screen app, even when iOS sends no event. In a match
 // the HUD and the thumb cluster fill the same area, never overlap each other, stay inside the safe area (notch, home
 // indicator) and the Art tile shows the hero's own Art icon. The title's build line never sits on the menu, and on small and
-// upright phones every control of every menu can be tapped on its whole face and runs off no edge.
+// upright phones every control of every menu can be tapped on its whole face and runs off no edge; upright, the results and an
+// online lobby keep the parts of their cards apart.
 // Runs before every deploy (deploy/deploy-hostinger.sh) against the built preview.
 // The full-screen layers are sized from --app-h (src/ui/viewport.ts); a measurement that read a box it also sizes
 // could only ever shrink - a keyboard, rotation or app-resume transient then cropped the bottom permanently.
@@ -266,6 +267,60 @@ for (const [w, h] of [[667, 375], [390, 844], [360, 640]]) {
       const bad = await tangled(t);
       check(!bad.length, `${act || 'title'} ${w}x${h}: every control is clear and on the screen${bad.length ? ` (${bad.join('; ')})` : ''}`);
     }
+    await ctx.close();
+  });
+}
+
+// ---- upright phones: the results' cards and an online lobby's fighters keep their parts apart and inside
+/** What spills out of the cards `card`, or lies over another of the `parts` in them (by their text, for the text ones). */
+const spills = (p, card, parts) =>
+  p.evaluate(([card, parts]) => {
+    const bad = [];
+    const box = (e) => {
+      if (e.tagName === 'IMG' || e.children.length) return e.getBoundingClientRect();
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      const [t, b] = [r.getBoundingClientRect(), e.getBoundingClientRect()];
+      // (text cut off with dots ends where its box does)
+      return getComputedStyle(e).overflow === 'hidden' ? { left: Math.max(t.left, b.left), right: Math.min(t.right, b.right), top: t.top, bottom: t.bottom } : t;
+    };
+    for (const c of document.querySelectorAll(card)) {
+      const o = c.getBoundingClientRect();
+      if (o.left < -0.5 || o.right > innerWidth + 0.5) bad.push(`${card} runs off the screen`);
+      const in_ = parts.flatMap((s) => [...c.querySelectorAll(s)].map((e) => [s, box(e)])).filter(([, r]) => r.right > r.left);
+      in_.forEach(([s, r], i) => {
+        if (r.left < o.left - 0.5 || r.right > o.right + 0.5 || r.top < o.top - 0.5 || r.bottom > o.bottom + 0.5) bad.push(`${s} spills out`);
+        for (const [s2, q] of in_.slice(i + 1)) if (r.left < q.right - 1 && r.right > q.left + 1 && r.top < q.bottom - 3 && r.bottom > q.top + 3) bad.push(`${s} lies on ${s2}`);
+      });
+    }
+    return bad;
+  }, [card, parts]);
+for (const [w, h] of [[390, 844], [360, 640]]) {
+  await block(`upright cards ${w}x${h}`, async () => {
+    const ctx = await phone(browser, 844, 390);
+    const t = await ctx.newPage();
+    await t.goto(url);
+    await startPractice(t);
+    await t.evaluate(() => window.__room.world.forfeit(1));
+    await t.waitForSelector('.results', { timeout: 15000 });
+    await t.setViewportSize({ width: w, height: h });
+    await t.waitForTimeout(700);
+    let bad = [...(await tangled(t)), ...(await spills(t, '.res-side', ['.res-port', 'b', '.big-num', 'small', '.res-body > div:last-child']))];
+    check(!bad.length, `results ${w}x${h}: both cards hold their picture, name and numbers${bad.length ? ` (${bad.join('; ')})` : ''}`);
+    await t.click('[data-act="toLobby"]');
+    // (an online lobby, as far as it shows: no server is asked)
+    await t.evaluate(() => {
+      const a = window.bladerift;
+      a.room.botOn = false;
+      a.sessions[0].lobby.bot = false;
+      [a.mode, a.code] = ['online', 'ABCD'];
+      a.show('lobby');
+    });
+    await t.waitForSelector('.code-box');
+    await t.waitForTimeout(300);
+    bad = [...(await tangled(t)), ...(await spills(t, '.seat:not(.empty)', ['.seat-no', '.seat-name', '.seat-hname', '.small']))];
+    const art = await rect(t, '.seat-art');
+    check(!bad.length && art.h >= 80, `online lobby ${w}x${h}: the fighter's card is whole beside the code (picture ${Math.round(art.h)} px)${bad.length ? ` (${bad.join('; ')})` : ''}`);
     await ctx.close();
   });
 }

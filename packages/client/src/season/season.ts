@@ -41,7 +41,10 @@ type Theme = Record<Dressed, (screen: HTMLElement) => () => void> & {
 let theme: Promise<Theme | null> | null = null;
 let here: Theme | null = null;
 
-/** The theme's code, once per page. Null when it cannot load: the game stays plain, and the next screen tries again. */
+/**
+ * The theme's code, once per page: one file with its styles inside (a stylesheet lost on the way could not be asked for
+ * again). Null when it cannot load: the game stays plain, and the next screen tries again.
+ */
 export function loadSeason(): Promise<Theme | null> {
   return (theme ??= import('./xmas').then(
     (x) => (here = x),

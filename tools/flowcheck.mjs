@@ -1,15 +1,22 @@
 // Match-flow regression check (dev server only: it reads window.__room and window.bladerift).
 //   node tools/flowcheck.mjs [--url=http://localhost:5173/] [--only=rematch,back]
 // Every way a match starts, stops, waits and ends, and the screens around it:
-//   gate      no FIGHT before both fighters can be seen, and a match loads its own arena only
+//   gate      no FIGHT before both fighters can be seen (also when a hero's earlier download failed, or the page was put
+//             away meanwhile), and a match loads its own arena only
+//   early     Training pressed before the engine is up is training: its overlay is there and nothing is recorded
+//   upright   a match started upright waits for the turn with its VS card, and the cover has a way out
 //   outro     the pause button pressed in the pause after the K.O. does not freeze the rematch
 //   rematch   Rematch still starts a match once the room has gone back to its lobby (15 s after the end)
 //   timer     a match left after its K.O. does not end the next one
 //   cancel    Cancel while creating or joining an online match stays cancelled (the servers are mocked in the page)
 //   hold      a hidden page and a phone held upright stop a local match; Keep fighting carries it on
 //   resets    five Training resets leave one HUD loop running
-//   back      Escape and the browser's Back: one step back on every screen, the pause card in a match
-//   run       an arcade run survives a reload
+//   back      Escape and the browser's Back: one step back on every screen, the pause card in a match, off the site from the
+//             title (after a reload too)
+//   cards     Tab stays on the open card, and only one pause card opens
+//   run       an arcade run survives a reload once a fight is won; leaving a fight costs what its button says
+//   pads      two players on a phone need two controllers
+//   music     the victory track does not wait for the next opponent's download
 //   buzz      vibration switched off is silent
 //   xmas      ?xmas=1 dresses the title and an arena without an error; ?xmas=0 fetches nothing of it
 import { chromium } from 'playwright';
@@ -75,13 +82,25 @@ async function practice(p, query) {
 /** Ends the match now, the first seat winning; its results come 3.2 s later. */
 const endMatch = (p) => p.evaluate(() => window.__room.world.forfeit(1));
 
-await block('gate', DESKTOP, async (p, check) => {
+/** Holds every request for `glob` until the returned function is called. */
+async function holdBack(p, glob) {
   let open = () => {};
   const gate = new Promise((r) => (open = r));
-  await p.route('**/atlas.png*', async (r) => {
+  await p.route(glob, async (r) => {
     await gate;
     await r.continue().catch(() => {});
   });
+  return open;
+}
+const setHidden = (p, on) =>
+  p.evaluate((on) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => on });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, on);
+const phase = (p) => p.evaluate(() => window.__room.world.phase);
+
+await block('gate', DESKTOP, async (p, check) => {
+  const open = await holdBack(p, '**/atlas.png*');
   const arenas = new Set();
   p.on('request', (r) => {
     const m = /\/art\/(?:wall|floor|p)-([a-z]+)\./.exec(r.url());
@@ -93,14 +112,94 @@ await block('gate', DESKTOP, async (p, check) => {
   await onScreen(p, 'game');
   // (the VS card and the longest intro are over well before this)
   await wait(9000);
-  const phase = await p.evaluate(() => window.__room.world.phase);
-  check(phase === 'intro', `the round waits for fighters still downloading (phase ${phase})`);
+  check((await phase(p)) === 'intro', `the round waits for fighters still downloading (phase ${await phase(p)})`);
   check(await p.isVisible('.fight-wait'), 'the wait is said on screen');
   open();
   await fighting(p);
   check(!(await p.isVisible('.fight-wait')), 'the fight begins once they are in');
   check([...arenas].join() === 'hall', `only the arena played is downloaded (${[...arenas].join(', ')})`);
 });
+
+await block('gate', DESKTOP, async (p, check, errs) => {
+  const png = '**/h04-verdan/atlas.png*';
+  await p.route(png, (r) => r.abort());
+  await title(p);
+  // (four tries, then the pause before it may be asked for again)
+  await wait(16_000);
+  await p.unroute(png);
+  const open = await holdBack(p, png);
+  await p.click('[data-act="practice"]');
+  await p.click('[data-act="start"]');
+  await onScreen(p, 'game');
+  await wait(9000);
+  check((await phase(p)) === 'intro' && (await p.isVisible('.fight-wait')), `a hero whose first download failed is waited for the second time (phase ${await phase(p)})`);
+  open();
+  await fighting(p);
+  // (the aborted requests are this check's own)
+  errs.splice(0, errs.length, ...errs.filter((e) => !/Failed to load resource/.test(e)));
+}, () => localStorage.setItem('bladerift.profile', JSON.stringify({ name: 'T', color: 0, load: { hero: 4 } })));
+
+await block('gate', PHONE, async (p, check) => {
+  const open = await holdBack(p, '**/atlas.png*');
+  await title(p);
+  await p.click('[data-act="practice"]');
+  await p.click('[data-act="start"]');
+  await p.waitForSelector('.fight-wait');
+  await setHidden(p, true);
+  await wait(32_000);
+  await setHidden(p, false);
+  await p.click('[data-x="stay"]');
+  await wait(3000);
+  check((await phase(p)) === 'intro' && (await p.isVisible('.fight-wait')), `time spent away does not use up the wait (phase ${await phase(p)})`);
+  open();
+  await fighting(p);
+});
+
+await block('early', DESKTOP, async (p, check) => {
+  await p.goto(url);
+  await fighting(p);
+  check((await p.isVisible('.tr-tab')) && (await p.evaluate(() => window.__room.settings.training)), 'the training overlay is up');
+  await endMatch(p);
+  await wait(4500);
+  check((await p.evaluate(() => localStorage.getItem('bladerift.stats'))) === null, 'nothing goes into the records');
+}, () => {
+  // (in the very task that draws the title: the engine is still starting)
+  const seen = new MutationObserver(() => {
+    const b = document.querySelector('[data-act="training"]');
+    if (!b) return;
+    seen.disconnect();
+    b.click();
+  });
+  seen.observe(document, { childList: true, subtree: true });
+});
+
+const UPRIGHT = { ...PHONE, viewport: { width: 390, height: 844 } };
+const noFullscreen = () => {
+  // (the first tap of a match goes fullscreen, and a fullscreen window cannot be turned here)
+  delete Element.prototype.requestFullscreen;
+};
+await block('upright', UPRIGHT, async (p, check) => {
+  const start = async () => {
+    await p.click('[data-act="practice"]');
+    await p.click('[data-act="start"]');
+    await onScreen(p, 'game');
+  };
+  await title(p);
+  await start();
+  await wait(7000);
+  check((await phase(p)) === 'intro' && !(await card(p)), `the match waits for the turn, with no pause card (phase ${await phase(p)})`);
+  await p.setViewportSize({ width: 844, height: 390 });
+  await p.waitForSelector('.vss', { timeout: 3000 }).catch(() => {});
+  check(!!(await p.$('.vss')) && !(await card(p)), 'turned, it opens on the VS card');
+  await fighting(p);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.waitForSelector('.modal', { state: 'attached' });
+  await p.click('#rotate button', { timeout: 3000 });
+  check((await screen(p)) === 'title', 'the cover over a match under way has a way out');
+  await start();
+  await p.click('#rotate button', { timeout: 3000 });
+  check((await screen(p)) === 'title', 'and so has the one a match starts under');
+}, noFullscreen);
 
 await block('outro', DESKTOP, async (p, check) => {
   await practice(p);
@@ -184,16 +283,11 @@ await block('cancel', DESKTOP, async (p, check) => {
 
 await block('hold', PHONE, async (p, check) => {
   await practice(p);
-  const hide = (on) =>
-    p.evaluate((on) => {
-      Object.defineProperty(document, 'hidden', { configurable: true, get: () => on });
-      document.dispatchEvent(new Event('visibilitychange'));
-    }, on);
-  await hide(true);
+  await setHidden(p, true);
   await wait(100);
   let n = await ran(p, 1500);
   check(n <= 2, `a hidden page holds the match (${n} ticks in 1.5 s)`);
-  await hide(false);
+  await setHidden(p, false);
   check(await card(p), 'the pause card is up when the player is back');
   await p.click('[data-x="stay"]');
   n = await ran(p, 1000);
@@ -202,10 +296,7 @@ await block('hold', PHONE, async (p, check) => {
   await wait(1200);
   n = await ran(p, 1500);
   check(n <= 2, `a phone held upright holds the match (${n} ticks in 1.5 s)`);
-}, () => {
-  // (the first tap of a match goes fullscreen, and a fullscreen window cannot be turned here)
-  delete Element.prototype.requestFullscreen;
-});
+}, noFullscreen);
 
 await block('resets', DESKTOP, async (p, check) => {
   await title(p);
@@ -263,9 +354,118 @@ await block('back', DESKTOP, async (p, check) => {
   check(new URL(p.url()).origin === new URL(url).origin && (await screen(p)) === 'game' && (await card(p)), "the browser's Back in a match opens the pause card");
 });
 
+await block('back', DESKTOP, async (p, check) => {
+  const before = 'data:text/html,before';
+  await p.goto(before);
+  await title(p);
+  await p.click('[data-act="howto"]');
+  await onScreen(p, 'howto');
+  await p.reload();
+  await onScreen(p, 'title');
+  await wait(800);
+  await p.evaluate(() => history.back());
+  await wait(1000);
+  check(p.url() === before, `after a reload one Back on the title leaves the site (${p.url()})`);
+});
+
+await block('cards', DESKTOP, async (p, check) => {
+  await practice(p);
+  await p.keyboard.press('Escape');
+  const out = [];
+  for (const key of ['Shift+Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab']) {
+    await p.keyboard.press(key);
+    const at = await p.evaluate(() => (document.activeElement.closest('.modal') ? '' : document.activeElement.className || document.activeElement.tagName));
+    if (at) out.push(at);
+  }
+  check(!out.length, `Tab stays on the pause card${out.length ? ` (it reached ${out.join(', ')})` : ''}`);
+  await p.evaluate(() => document.querySelector('.hud-menu').click());
+  const n = await p.evaluate(() => document.querySelectorAll('.modal').length);
+  check(n === 1, `the pause button behind it opens no second one (${n})`);
+});
+
+await block('pads', PHONE, async (p, check) => {
+  await title(p);
+  await p.tap('[data-act="local"]');
+  check(await card(p), 'one controller: the card says what is missing');
+  await p.evaluate(() => {
+    document.querySelector('[data-x="stay"]')?.click();
+    window.__pads = 2;
+  });
+  await p.tap('[data-act="local"]');
+  check((await screen(p)) === 'lobby', 'two controllers: the lobby opens');
+}, () => {
+  window.__pads = 1;
+  const pad = (index) => ({ index, connected: true, id: 'pad', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) });
+  navigator.getGamepads = () => Array.from({ length: window.__pads }, (_, i) => pad(i));
+});
+
+await block('music', DESKTOP, async (p, check) => {
+  await practice(p);
+  const open = await holdBack(p, '**/atlas.png*');
+  const asked = [];
+  p.on('request', (r) => asked.push(...(/(victory|results)\.mp3/.exec(r.url())?.slice(1) ?? [])));
+  // (the next opponent is one who is not here yet)
+  await p.evaluate(() => (Math.random = () => 0.6));
+  await endMatch(p);
+  await wait(2000);
+  check(asked.join() === 'victory', `the victory track starts with the K.O. pause (${asked.join() || 'nothing'} asked for)`);
+  await onScreen(p, 'results');
+  await wait(1500);
+  check(asked.includes('results'), 'the results have their own while the next opponent downloads');
+  open();
+});
+
+/** The first seat takes the round it needs now, on time; the K.O. phase begins. */
+const lastRound = async (p) => {
+  await p.evaluate(() => {
+    const w = window.__room.world;
+    w.wins[0] = w.settings.wins - 1;
+    w.fighters.get(w.seats[1]).s.hp = 1;
+    w.timeLeft = 0;
+  });
+  await p.waitForFunction(() => window.__room.world.phase === 'ko');
+};
+/** The pause card's Leave button, as it reads now. */
+const leaveText = async (p) => {
+  await p.evaluate(() => document.querySelector('.hud-menu').click());
+  return (await p.textContent('.modal [data-x="go"]')).trim();
+};
+await block('run', DESKTOP, async (p, check) => {
+  await title(p);
+  await p.click('[data-act="survival"]');
+  await p.click('[data-act="fight"]');
+  await fighting(p);
+  await lastRound(p);
+  let text = await leaveText(p);
+  await p.click('.modal [data-x="go"]');
+  await onScreen(p, 'modes');
+  const wins = await p.evaluate(() => document.querySelector('.md-num')?.textContent ?? document.querySelector('.md-over-card')?.textContent);
+  check(wins === '1' && !/loss/i.test(text), `a fight won and left in its K.O. pause is won ("${text}", then ${wins})`);
+  await p.click('[data-act="fight"]');
+  await fighting(p);
+  text = await leaveText(p);
+  await p.click('.modal [data-x="go"]');
+  const asks = await p.evaluate(() => document.querySelectorAll('.modal').length);
+  check(/ends the run/i.test(text) && asks === 2, `leaving a survival fight says that it ends the run, and asks ("${text}")`);
+  if (asks < 2) return;
+  await p.click('.modal:last-child [data-x="stay"]');
+  check((await screen(p)) === 'game' && (await card(p)), 'a no goes back to the pause card');
+  await p.click('.modal [data-x="go"]');
+  await p.click('.modal:last-child [data-x="end"]');
+  await onScreen(p, 'modes');
+  check(/Streak: 1 win/.test(await p.textContent('.md-over-card')), 'a yes ends it with its streak');
+});
+
 await block('run', DESKTOP, async (p, check) => {
   await title(p);
   await p.click('[data-act="arcade"]');
+  await p.click('[data-diff="hard"]');
+  await p.click('[data-act="fight"]');
+  await fighting(p);
+  await title(p);
+  await p.click('[data-act="arcade"]');
+  check(!!(await p.$('[data-diff="normal"]')), 'a run cut off in its first fight is a new one again');
+  if (!(await p.$('[data-diff="normal"]'))) return;
   await p.click('[data-diff="normal"]');
   await p.click('[data-act="fight"]');
   await fighting(p);

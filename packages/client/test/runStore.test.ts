@@ -18,6 +18,18 @@ const again = (run: ArcadeRun) => {
   return ArcadeRun.restore(savedRuns().arcade!);
 };
 
+/** Runs with one fight won. */
+const arcade = (hero: number) => {
+  const run = new ArcadeRun(hero, 'easy', 4);
+  run.recordResult(true);
+  return run;
+};
+const survival = (hero: number) => {
+  const run = new SurvivalRun(hero, 4);
+  run.recordResult(true, 0.5);
+  return run;
+};
+
 describe('an arcade run put down', () => {
   it('comes back at its stage, on the same ladder, with its own hero', () => {
     const run = new ArcadeRun(3, 'hard', 12345);
@@ -72,16 +84,26 @@ describe('a survival run put down', () => {
 
 describe('the store', () => {
   it('keeps the two runs apart and forgets the one that is over', () => {
-    keepRun('arcade', new ArcadeRun(1, 'easy', 4).save());
-    keepRun('survival', new SurvivalRun(1, 4).save());
+    keepRun('arcade', arcade(1).save());
+    keepRun('survival', survival(1).save());
+    expect(Object.keys(savedRuns())).toEqual(['arcade', 'survival']);
     keepRun('arcade', undefined);
     expect(savedRuns().arcade).toBeUndefined();
     expect(savedRuns().survival?.hero).toBe(1);
   });
 
+  it('offers no run back that was cut off in its first fight', () => {
+    keepRun('arcade', new ArcadeRun(1, 'hard', 4).save());
+    keepRun('survival', new SurvivalRun(1, 4).save());
+    expect(savedRuns()).toEqual({});
+    const lost = new ArcadeRun(1, 'hard', 4);
+    lost.recordResult(false);
+    expect(again(lost).canContinue()).toBe(true);
+  });
+
   it('reads damaged data as no run', () => {
-    const good = new ArcadeRun(1, 'easy', 4).save();
-    const surv = new SurvivalRun(1, 4).save();
+    const good = arcade(1).save();
+    const surv = survival(1).save();
     const bad: unknown[] = [
       null, 3, 'x', [], { v: 2, arcade: good }, { arcade: good },
       ...[{ hero: 999 }, { difficulty: 'brutal' }, { stage: 0 }, { stage: 8 }, { stage: 1.5 }, { continues: -1 }, { continues: 99 }, { seed: null }, { status: 'cleared' }, { status: 'lost', continues: 0 }].map((x) => ({ v: 1, arcade: { ...good, ...x } })),
@@ -97,7 +119,7 @@ describe('the store', () => {
 
   it('works without storage', () => {
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } });
-    keepRun('arcade', new ArcadeRun(1, 'easy', 4).save());
+    keepRun('arcade', arcade(1).save());
     expect(savedRuns()).toEqual({});
     expect(lobbyChoices()).toEqual({});
   });

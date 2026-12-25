@@ -68,7 +68,7 @@ function write(key: string, value: object) {
   }
 }
 
-/** The runs put down, those that still make sense. */
+/** The runs put down: those that still make sense and have a fight behind them (one cut off in its first starts over). */
 export function savedRuns(): SavedRuns {
   const o = read(RUN_KEY);
   const a = rec(o.arcade) as unknown as SavedArcade;
@@ -77,10 +77,10 @@ export function savedRuns(): SavedRuns {
   const out: SavedRuns = {};
   if (
     hero(a.hero) && level(a.difficulty) && Number.isInteger(a.seed) && whole(a.stage, 1, 7) && whole(a.continues, 0, 3) &&
-    (a.status === 'playing' || (a.status === 'lost' && a.continues > 0))
+    ((a.status === 'playing' && (a.stage > 1 || a.continues < 3)) || (a.status === 'lost' && a.continues > 0))
   ) out.arcade = a;
   if (
-    hero(s.hero) && whole(s.wins, 0, 1e6) && typeof s.startHp === 'number' && s.startHp > 0 && s.startHp <= 1 &&
+    hero(s.hero) && whole(s.wins, 1, 1e6) && typeof s.startHp === 'number' && s.startHp > 0 && s.startHp <= 1 &&
     hero(n.heroId) && level(n.botLevel) && arena(n.arenaId)
   ) out.survival = s;
   return out;

@@ -207,6 +207,18 @@ export function pressBack(root = scope()): boolean {
   return !!btn;
 }
 
+/** Tab stays on the open card or panel: past its last control comes its first. With none open it goes its own way. */
+export function keepFocus(e: KeyboardEvent) {
+  const root = scope();
+  if (!root?.matches(OVERLAY)) return;
+  const all = focusables(root);
+  const at = all.indexOf(document.activeElement as HTMLElement);
+  if (at >= 0 && at !== (e.shiftKey ? 0 : all.length - 1)) return;
+  e.preventDefault();
+  const next = all.at(e.shiftKey ? -1 : 0);
+  if (next) focus(next);
+}
+
 /** LB / RB: the neighbouring tab. */
 function tab(root: HTMLElement, step: -1 | 1) {
   const tabs = [...root.querySelectorAll<HTMLElement>('[role="tab"], [data-tab]')].filter(visible);
